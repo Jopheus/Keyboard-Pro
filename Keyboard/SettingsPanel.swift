@@ -339,6 +339,12 @@ final class SettingsPanel: UIView {
         add(note("When off, the keyboard is shorter and holding q–p types 1–0. "
                  + "The ?123 page always shows numbers."))
 
+        add(row("Compact keys", toggle(settings.compactKeys) { [weak self] in
+            self?.settings.compactKeys = $0
+            self?.onHeightChanged?()
+        }))
+        add(note("Keys touch each other, with no gap between them."))
+
         add(labeled("One-handed keyboard", choice(["Off", "Left", "Right"], settings.oneHanded) { [weak self] in
             self?.settings.oneHanded = $0
         }))

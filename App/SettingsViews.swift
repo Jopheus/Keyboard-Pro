@@ -92,6 +92,10 @@ struct AppearanceView: View {
                 Toggle("Number Row", isOn: store.binding(\.showNumberRow))
             }
 
+            Section(footer: Text("Keys touch each other, with no gap between them.")) {
+                Toggle("Compact Keys", isOn: store.binding(\.compactKeys))
+            }
+
             Section(footer: Text("Pushes the keys to one side. Use the arrows beside the keys to switch sides or go back to full width. Off in landscape.")) {
                 NavigationLink(destination: ChoiceList(
                     title: "One-Handed Keyboard",

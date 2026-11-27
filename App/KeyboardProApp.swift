@@ -7,17 +7,30 @@ struct KeyboardProApp: App {
     }
 }
 
-/// The app's home screen: how to turn the keyboard on, every keyboard setting
+/// The app's home screen: the setup guide (SetupView), every keyboard setting
 /// (the same ones as the gear on the keyboard), and a field to try it.
 struct ContentView: View {
     @StateObject private var store = SettingsStore()
     @State private var text = ""
     @State private var confirmReset = false
+    @State private var showSetup = false
+    @State private var setup = SetupStatus.current()
+    @State private var checkedFirstLaunch = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationView {
             // Settings come first: the gear on the keyboard opens the app here.
             Form {
+                Section {
+                    Button { showSetup = true } label: {
+                        MenuRow(icon: "list.number", color: .green, title: "Set Up Keyboard",
+                                value: setup.allDone ? "Done"
+                                    : setup.stepsLeft == 1 ? "1 step left" : "\(setup.stepsLeft) steps left")
+                            .foregroundColor(.primary)
+                    }
+                }
+
                 if !store.s.isShared {
                     Section {
                         Label("Settings can't reach the keyboard", systemImage: "exclamationmark.triangle.fill")
@@ -64,19 +77,6 @@ struct ContentView: View {
                         .frame(minHeight: 140)
                 }
 
-                Section(header: Text("Turn On the Keyboard"),
-                        footer: Text("The gear on the keyboard opens this app.")) {
-                    Text("1. Open Settings → General → Keyboard → Keyboards")
-                    Text("2. Tap Add New Keyboard… and choose Keyboard Pro")
-                    Text("3. Tap Keyboard Pro and turn on Allow Full Access")
-                    Text("4. In any app, hold the globe key and pick Keyboard Pro")
-                    Button("Open iPhone Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
-                }
-
                 Section(footer: Text(store.versionText).frame(maxWidth: .infinity)) {
                     Button("Reset All Settings", role: .destructive) { confirmReset = true }
                 }
@@ -93,5 +93,17 @@ struct ContentView: View {
         }
         .navigationViewStyle(.stack)
         .environmentObject(store)
+        .sheet(isPresented: $showSetup, onDismiss: { setup = SetupStatus.current() }) {
+            SetupView()
+        }
+        .onAppear {
+            // Until Keyboard Pro has been added, open the setup guide on launch.
+            guard !checkedFirstLaunch else { return }
+            checkedFirstLaunch = true
+            if !SetupStatus.isKeyboardAdded { showSetup = true }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { setup = SetupStatus.current() }
+        }
     }
 }

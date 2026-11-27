@@ -94,6 +94,9 @@ final class KeyButton: UIControl {
     /// Whether letter keys show their long-press symbol in the corner.
     static var showHints = true
 
+    /// Compact layout: keys touch, so their corners are only slightly rounded.
+    static var compact = false
+
     /// Long-press choices that replace the letter's symbol and accents
     /// (the .com .net … endings on the full stop in web fields).
     var choices: [String] = []
@@ -150,7 +153,7 @@ final class KeyButton: UIControl {
         self.isFunctionKey = function
         super.init(frame: .zero)
 
-        layer.cornerRadius = 6
+        layer.cornerRadius = Self.compact ? 3 : 6
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOffset = CGSize(width: 0, height: 1)
         layer.shadowOpacity = 0.25
@@ -718,6 +721,8 @@ final class KeyboardViewController: UIInputViewController {
         manualShift = false
         loadLexicon()                           // picks up new text replacements
         let changedInApp = applyChangesFromApp()
+        settings.keyboardOpened = true              // ticks the app's setup steps
+        settings.keyboardFullAccess = hasFullAccess
         if changedInApp || wasSearching || builtPage != page || builtWithGlobe != needsInputModeSwitchKey
             || builtFieldKind != fieldKind {
             buildKeyboard()
@@ -774,7 +779,7 @@ final class KeyboardViewController: UIInputViewController {
         let scaled = topInset + (base - topInset) * settings.effectiveHeightScale
         heightConstraint?.constant = landscape ? min(scaled, 260) : scaled
         topConstraint?.constant = topInset
-        rowsStack.spacing = landscape ? 5 : 8
+        rowsStack.spacing = settings.compactKeys ? 0 : (landscape ? 5 : 8)
         popup.font = .systemFont(ofSize: landscape ? 18 : 24)
         emojiList?.collectionViewLayout.invalidateLayout()
         applyOneHanded(showsKeys: page != .emoji && page != .settings)
@@ -796,6 +801,8 @@ final class KeyboardViewController: UIInputViewController {
         emojiPanel?.isHidden = (page != .emoji)
         settingsPanel?.isHidden = (page != .settings)
         KeyButton.showHints = settings.showHints
+        KeyButton.compact = settings.compactKeys
+        let hGap: CGFloat = settings.compactKeys ? 0 : 6     // space between keys in a row
         applyOneHanded(showsKeys: showsKeys)
 
         if page == .emoji {
@@ -827,7 +834,7 @@ final class KeyboardViewController: UIInputViewController {
         var widths: [NSLayoutConstraint] = []
         func width(_ v: UIView, _ m: CGFloat) {
             widths.append(v.widthAnchor.constraint(equalTo: rowsStack.widthAnchor,
-                                                   multiplier: m, constant: -6 * (1 - m)))
+                                                   multiplier: m, constant: -hGap * (1 - m)))
         }
 
         let rows: [[String]]
@@ -906,7 +913,7 @@ final class KeyboardViewController: UIInputViewController {
             let spacer = UIView()
             spacer.isUserInteractionEnabled = false
             widths.append(spacer.widthAnchor.constraint(equalTo: rowsStack.widthAnchor,
-                                                        multiplier: 0.02, constant: -2.88))
+                                                        multiplier: 0.02, constant: -0.48 * hGap))
             return spacer
         }
         register(left)
@@ -1002,7 +1009,7 @@ final class KeyboardViewController: UIInputViewController {
         let row = UIView()
         let stack = UIStackView(arrangedSubviews: keys)
         stack.axis = .horizontal
-        stack.spacing = 6
+        stack.spacing = settings.compactKeys ? 0 : 6
         stack.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(stack)
 
@@ -1438,6 +1445,13 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func touchUp(_ key: KeyButton) {
+        // The key-up sound of the chosen Tac Tile pack (same key types as the key-down sound).
+        switch key.kind {
+        case .space:  feedback.keyUp(.space)
+        case .ret:    feedback.keyUp(.enter)
+        case .delete: feedback.keyUp(.delete)
+        default:      feedback.keyUp()
+        }
         switch key.kind {
         case .char, .space:
             if key === pendingKey { commitPending() }   // otherwise already typed
@@ -2075,9 +2089,10 @@ final class KeyboardViewController: UIInputViewController {
             key.setIcon("return")
         }
         key.isAccent = (title != nil && type != .next)
-        // Some apps want return disabled until something is typed.
-        let waitForText = (proxy.enablesReturnKeyAutomatically ?? false) && !proxy.hasText
-        key.isEnabled = !waitForText
+        // Never disable it. Some apps ask for return to stay off until text is typed,
+        // but hasText is often stale (Chrome's address bar says "no text" while
+        // "test" is on screen), which left Go dead. The app ignores an empty return.
+        key.isEnabled = true
     }
 
     // MARK: Long-press picker

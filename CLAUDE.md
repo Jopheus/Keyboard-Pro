@@ -25,7 +25,10 @@ Android keyboard — long-press any letter to type a symbol — plus "Tac Tile" 
 - `Keyboard/Feedback.swift`: sound and haptic engine ("Tac Tile")
 - `Keyboard/Suggestions.swift`: autocomplete/suggestions. `Keyboard/EmojiData.swift`, `EmojiNames.swift`: emoji
 - `Keyboard/Sounds/<Profile>/<Profile>_press_{generic_0-4,space,enter,backspace}.caf`: switch sounds
-- `App/KeyboardProApp.swift`: host app home screen (setup steps, settings menu, test field)
+- `App/KeyboardProApp.swift`: host app home screen (Set Up Keyboard row, settings menu, test field)
+- `App/SetupView.swift`: step-by-step setup guide (timeline). Opens on launch until the keyboard is
+  added. Steps tick off from the iPhone's `AppleKeyboards` list and from `keyboardOpened` /
+  `keyboardFullAccess`, which the keyboard writes to the shared settings when it appears.
 - `App/SettingsViews.swift`: the keyboard's settings as SwiftUI screens in the app. The app target
   also compiles `Keyboard/Settings.swift`, `Keyboard/Feedback.swift` and bundles `Keyboard/Sounds`.
 - Settings are shared through the App Group `group.com.example.keyboardpro` (entitlements in
@@ -53,8 +56,12 @@ Android keyboard — long-press any letter to type a symbol — plus "Tac Tile" 
 ## Tac Tile sound engine
 - Switch sound profiles plus haptics. Profiles: Blue = Clicky, Brown = Typewriter, Red = Cream,
   Tofu = Tofu ("Almost soundless, light vibration"), plus Custom.
-- Sounds come from kbsim (github.com/tplai/kbsim, MIT): Cream, Panda, Alpaca, Tea, Black Ink, Red Ink,
-  Clacky, Typewriter, Clicky, Spring, Hollow, Tofu.
+- Sounds come from kbsim (github.com/tplai/kbsim, MIT) via kbs.im. Mapping: Cream = NovelKeys Cream,
+  Panda = Holy Panda, Alpaca, Tea = Turquoise Tealios, Black Ink / Red Ink = Gateron, Clacky = Cherry MX
+  Black, Typewriter = MX Brown, Clicky = MX Blue, Spring = Buckling Spring, Hollow = SKCM Blue Alps, Tofu = Topre.
+- Each pack has press and release (key-up) sounds. The mp3 downloads live in `Design/AudioSource/`;
+  `python Design/make_sounds.py` converts them (normalised, trimmed) into `Keyboard/Sounds/<Pack>/*.caf`.
+  Don't put audio under `App/` (the app target would bundle it).
 - **Before shipping:** re-check kbsim issue #44 (sound origin/licence).
 
 ## Product direction

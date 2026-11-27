@@ -45,11 +45,11 @@ struct SoundPack {
         SoundPack(title: "Tea",        file: "Tea"),         // Turquoise Tealios
         SoundPack(title: "Black Ink",  file: "BlackInk"),    // Gateron Black Ink
         SoundPack(title: "Red Ink",    file: "RedInk"),      // Gateron Red Ink
-        SoundPack(title: "Clacky",     file: "Clacky"),      // SKCM Blue Alps
+        SoundPack(title: "Clacky",     file: "Clacky"),      // Cherry MX Black
         SoundPack(title: "Typewriter", file: "Typewriter"),  // Cherry MX Brown
         SoundPack(title: "Clicky",     file: "Clicky"),      // Cherry MX Blue
         SoundPack(title: "Spring",     file: "Spring"),      // Buckling Spring
-        SoundPack(title: "Hollow",     file: "Hollow"),      // Cherry MX Black
+        SoundPack(title: "Hollow",     file: "Hollow"),      // SKCM Blue Alps
         SoundPack(title: "Tofu",       file: "Tofu"),        // Topre
     ]
 
@@ -115,6 +115,9 @@ final class SwitchFeedback {
     private var players: [KeySound: [[AVAudioPlayer]]] = [:]
     /// The Apple preset uses iOS's own key sounds, which play at system volume.
     private var systemSounds: [KeySound: SystemSoundID] = [:]
+    /// The key-up sounds (one take per key, a few copies each). Packs without a
+    /// special one (space, enter, delete) use the generic key-up sound.
+    private var releasePlayers: [KeySound: [AVAudioPlayer]] = [:]
     private var volume: Float = 1
 
     private var hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle?
@@ -214,6 +217,27 @@ final class SwitchFeedback {
         }
     }
 
+    /// Call when a key comes back up: plays the recorded key-up sound, if the
+    /// pack has one. No vibration. Follows the same quiet rules as keyDown.
+    func keyUp(_ key: KeySound = .generic) {
+        guard volume > 0.001, systemSounds.isEmpty,
+              let copies = releasePlayers[key] ?? releasePlayers[.generic],
+              let first = copies.first else { return }
+        var loudness: Float = 1
+        var rate: Float = 1
+        if autoQuiet, secureField { return }
+        if nightQuiet, isNight(ProcessInfo.processInfo.systemUptime) { loudness *= 0.4 }
+        if variation {
+            loudness *= Float.random(in: 0.92...1.08)
+            rate = Float.random(in: 0.97...1.03)
+        }
+        let player = copies.first(where: { !$0.isPlaying }) ?? first
+        player.currentTime = 0
+        player.volume = min(volume * loudness, 1)
+        if player.enableRate { player.rate = rate }
+        player.play()
+    }
+
     /// True inside the chosen night hours. Checked at most once a minute.
     private func isNight(_ now: TimeInterval) -> Bool {
         if now - nightCheckedAt > 60 || nightCheckedAt == 0 {
@@ -258,6 +282,8 @@ final class SwitchFeedback {
                 ? (0..<5).compactMap { take("\(base)_\($0)") }
                 : [take(base)].compactMap { $0 }
             if !takes.isEmpty { players[key] = takes }
+
+            if let up = take("\(pack)_release_\(key.fileKey)") { releasePlayers[key] = up }
         }
     }
 
@@ -274,6 +300,8 @@ final class SwitchFeedback {
     private func dispose() {
         players.values.joined().joined().forEach { $0.stop() }
         players.removeAll()
+        releasePlayers.values.joined().forEach { $0.stop() }
+        releasePlayers.removeAll()
         systemSounds.removeAll()
     }
 }

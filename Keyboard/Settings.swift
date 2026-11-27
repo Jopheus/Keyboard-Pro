@@ -80,7 +80,7 @@ final class KBSettings {
         "rightKeyShown", "rowKeyShown", "symbolMap", "historyOn", "heightScale", "showHints",
         "oneHanded", "smartPunctuationOn", "showNumberRow", "soundVolume", "emojiSuggestionsOn",
         "calculatorOn", "emailMemoryOn", "emailData", "adaptiveVariation", "adaptiveFast",
-        "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "recentEmoji", "myCombos", "customWords", "maxUnlocked", "wechatRemoved",
+        "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys", "recentEmoji", "myCombos", "customWords", "maxUnlocked", "wechatRemoved",
     ]
 
     /// Settings saved before the shared store existed lived in this side's
@@ -113,11 +113,11 @@ final class KBSettings {
     /// Default long-press symbol for each letter.
     static let defaultSymbols: [String: String] = [
         "q": "%", "w": "=", "e": "[", "r": "]", "t": "<",
-        "y": ">", "u": "{", "i": "}", "o": ",", "p": ".",
+        "y": ">", "u": "{", "i": "}", "o": "\\", "p": "!",
         "a": "@", "s": "#", "d": "$", "f": "_", "g": "&",
         "h": "-", "j": "+", "k": "(", "l": ")",
         "z": "*", "x": "\"", "c": "'", "v": ":", "b": ";",
-        "n": "!", "m": "?",
+        "n": "/", "m": "?",
     ]
 
     /// Symbols offered when remapping a letter.
@@ -179,7 +179,7 @@ final class KBSettings {
                     "leftKeyShown", "rightKeyShown", "rowKeyShown", "symbolMap", "historyOn",
                     "heightScale", "showHints", "oneHanded", "smartPunctuationOn", "showNumberRow", "soundVolume",
                     "emojiSuggestionsOn", "calculatorOn", "emailMemoryOn", "adaptiveVariation",
-                    "adaptiveFast", "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo"] {
+                    "adaptiveFast", "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys"] {
             d.removeObject(forKey: key)
         }
     }
@@ -336,6 +336,12 @@ final class KBSettings {
         set { d.set(newValue, forKey: "nightTo") }
     }
 
+    /// Keys touch each other: no gap between keys or rows.
+    var compactKeys: Bool {
+        get { bool("compactKeys", false) }
+        set { d.set(newValue, forKey: "compactKeys") }
+    }
+
     var showNumberRow: Bool {
         get { bool("showNumberRow", true) }
         set { d.set(newValue, forKey: "showNumberRow") }
@@ -388,6 +394,19 @@ final class KBSettings {
     var customWords: [String] {
         get { d.stringArray(forKey: "customWords") ?? [] }
         set { d.set(newValue, forKey: "customWords") }
+    }
+
+    // MARK: Messages from the keyboard to the app (setup screen)
+
+    /// Set by the keyboard each time it opens, so the app's setup steps can
+    /// tick "Select Keyboard Pro" and "Allow Full Access". nil = not known yet.
+    var keyboardFullAccess: Bool? {
+        get { d.object(forKey: "keyboardFullAccess") as? Bool }
+        set { d.set(newValue, forKey: "keyboardFullAccess") }
+    }
+    var keyboardOpened: Bool {
+        get { bool("keyboardOpened", false) }
+        set { d.set(newValue, forKey: "keyboardOpened") }
     }
 
     // MARK: Max (paid users)
