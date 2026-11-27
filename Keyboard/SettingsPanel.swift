@@ -343,7 +343,7 @@ final class SettingsPanel: UIView {
             self?.settings.compactKeys = $0
             self?.onHeightChanged?()
         }))
-        add(note("Keys touch each other, with no gap between them."))
+        add(note("Keys sit close together, with only a thin gap between them."))
 
         add(labeled("One-handed keyboard", choice(["Off", "Left", "Right"], settings.oneHanded) { [weak self] in
             self?.settings.oneHanded = $0

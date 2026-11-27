@@ -94,7 +94,7 @@ final class KeyButton: UIControl {
     /// Whether letter keys show their long-press symbol in the corner.
     static var showHints = true
 
-    /// Compact layout: keys touch, so their corners are only slightly rounded.
+    /// Compact layout: keys sit close together, so their corners are only slightly rounded.
     static var compact = false
 
     /// Long-press choices that replace the letter's symbol and accents
@@ -153,7 +153,7 @@ final class KeyButton: UIControl {
         self.isFunctionKey = function
         super.init(frame: .zero)
 
-        layer.cornerRadius = Self.compact ? 3 : 6
+        layer.cornerRadius = Self.compact ? 4 : 6
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOffset = CGSize(width: 0, height: 1)
         layer.shadowOpacity = 0.25
@@ -779,7 +779,7 @@ final class KeyboardViewController: UIInputViewController {
         let scaled = topInset + (base - topInset) * settings.effectiveHeightScale
         heightConstraint?.constant = landscape ? min(scaled, 260) : scaled
         topConstraint?.constant = topInset
-        rowsStack.spacing = settings.compactKeys ? 0 : (landscape ? 5 : 8)
+        rowsStack.spacing = settings.compactKeys ? 3 : (landscape ? 5 : 8)   // compact stays smaller
         popup.font = .systemFont(ofSize: landscape ? 18 : 24)
         emojiList?.collectionViewLayout.invalidateLayout()
         applyOneHanded(showsKeys: page != .emoji && page != .settings)
@@ -802,7 +802,7 @@ final class KeyboardViewController: UIInputViewController {
         settingsPanel?.isHidden = (page != .settings)
         KeyButton.showHints = settings.showHints
         KeyButton.compact = settings.compactKeys
-        let hGap: CGFloat = settings.compactKeys ? 0 : 6     // space between keys in a row
+        let hGap = rowGap                                    // space between keys in a row
         applyOneHanded(showsKeys: showsKeys)
 
         if page == .emoji {
@@ -987,6 +987,9 @@ final class KeyboardViewController: UIInputViewController {
         refreshReturnKey()
     }
 
+    /// Space between keys in a row: 6 pt normally, a tight 2 pt in compact mode.
+    private var rowGap: CGFloat { settings.compactKeys ? 2 : 6 }
+
     private func makeCharKey(_ s: String) -> KeyButton {
         let isLetter = (page == .letters) && (s.first?.isLetter == true)
         // Without the number row, the top letters give their number first.
@@ -1009,7 +1012,7 @@ final class KeyboardViewController: UIInputViewController {
         let row = UIView()
         let stack = UIStackView(arrangedSubviews: keys)
         stack.axis = .horizontal
-        stack.spacing = settings.compactKeys ? 0 : 6
+        stack.spacing = rowGap
         stack.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(stack)
 

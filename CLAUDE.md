@@ -26,7 +26,8 @@ Android keyboard — long-press any letter to type a symbol — plus "Tac Tile" 
 - `Keyboard/Suggestions.swift`: autocomplete/suggestions. `Keyboard/EmojiData.swift`, `EmojiNames.swift`: emoji
 - `Keyboard/Sounds/<Profile>/<Profile>_press_{generic_0-4,space,enter,backspace}.caf`: switch sounds
 - `App/KeyboardProApp.swift`: host app home screen (Set Up Keyboard row, settings menu, test field)
-- `App/SetupView.swift`: step-by-step setup guide (timeline). Opens on launch until the keyboard is
+- `App/SetupView.swift`: setup guide in iOS Settings style (header, "In Settings" and
+  "On the Keyboard" sections with On/Off values; deliberately not a timeline, so it doesn't copy other apps). Opens on launch until the keyboard is
   added. Steps tick off from the iPhone's `AppleKeyboards` list and from `keyboardOpened` /
   `keyboardFullAccess`, which the keyboard writes to the shared settings when it appears.
 - `App/SettingsViews.swift`: the keyboard's settings as SwiftUI screens in the app. The app target

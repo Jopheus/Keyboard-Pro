@@ -24,7 +24,7 @@ struct ContentView: View {
             Form {
                 Section {
                     Button { showSetup = true } label: {
-                        MenuRow(icon: "list.number", color: .green, title: "Set Up Keyboard",
+                        MenuRow(icon: "checklist", color: .blue, title: "Set Up Keyboard",
                                 value: setup.allDone ? "Done"
                                     : setup.stepsLeft == 1 ? "1 step left" : "\(setup.stepsLeft) steps left")
                             .foregroundColor(.primary)

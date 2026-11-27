@@ -1,11 +1,13 @@
 //
 //  SetupView.swift
-//  Step-by-step guide to turning on the keyboard, shown as a timeline:
+//  How to turn on the keyboard, laid out like an iOS Settings screen:
 //
-//    Step 1  Go to App Settings      (Keyboards, Keyboard Pro, Allow Full Access)
-//    Step 2  Switch to Keyboard Pro  (hold the globe, pick Keyboard Pro)
+//    header         icon, title, one line of explanation
+//    In Settings    Keyboard Pro  On/Off,  Allow Full Access  On/Off
+//    On the Keyboard  Switch to Keyboard Pro  Done,  a field to try it
+//    button         Open Settings / Done
 //
-//  Each step ticks itself off: the app sees when Keyboard Pro has been added
+//  The values update themselves: the app sees when Keyboard Pro has been added
 //  to the iPhone's keyboards, and the keyboard reports (through the shared
 //  settings) when it has been opened and whether Full Access is on.
 //
@@ -49,51 +51,40 @@ struct SetupView: View {
 
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Steps to Turn On Keyboard Pro on Your iPhone")
-                        .font(.title2.bold())
-                        .padding(.leading, 60)
-                        .padding(.bottom, 28)
-
-                    TimelineStep(number: 1, title: "Go to App Settings",
-                                 done: status.step1Done, isLast: false) {
-                        SubStep(icon: "hand.tap", text: "Tap Keyboards",
-                                done: status.keyboardAdded)
-                        SubStep(icon: "switch.2", text: "Turn on Keyboard Pro",
-                                done: status.keyboardAdded)
-                        SubStep(icon: "switch.2", text: "Turn on Allow Full Access",
-                                done: status.fullAccess == true)
-                    }
-
-                    TimelineStep(number: 2, title: "Switch to Keyboard Pro",
-                                 done: status.step2Done, isLast: true) {
-                        SubStep(icon: "globe", text: "Tap and hold the globe icon",
-                                done: status.step2Done)
-                        SubStep(icon: "hand.tap", text: "Select Keyboard Pro",
-                                done: status.step2Done)
-                        TextField("Tap here to try it", text: $tryText)
-                            .textFieldStyle(.roundedBorder)
-                            .padding(.top, 6)
-                    }
+            Form {
+                Section {
+                    header
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .listRowBackground(Color.clear)
+
+                Section(header: Text("In Settings"),
+                        footer: Text("Tap Open Settings, then Keyboards. Turn on Keyboard Pro and Allow Full Access. Full Access is needed for sound, vibration and the settings you choose in this app.")) {
+                    StatusRow(icon: "keyboard", color: .gray, title: "Keyboard Pro",
+                              value: status.keyboardAdded ? "On" : "Off")
+                    StatusRow(icon: "lock.open.fill", color: .blue, title: "Allow Full Access",
+                              value: fullAccessText)
+                }
+
+                Section(header: Text("On the Keyboard"),
+                        footer: Text("Tap the field, touch and hold the globe key, then choose Keyboard Pro.")) {
+                    StatusRow(icon: "globe", color: .blue, title: "Switch to Keyboard Pro",
+                              value: status.step2Done ? "Done" : "")
+                    TextField("Try typing here", text: $tryText)
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 Button(action: primaryAction) {
-                    Text(status.step1Done ? "Done" : "Go to Settings")
+                    Text(status.step1Done ? "Done" : "Open Settings")
                         .font(.headline)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
-                .background(Color(.systemBackground))
+                .background(Color(.systemGroupedBackground))
             }
+            .navigationTitle("Set Up")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -108,6 +99,36 @@ struct SetupView: View {
         .navigationViewStyle(.stack)
     }
 
+    /// Big icon, title and a short line, centred like the top of an iOS
+    /// Settings page (Apple ID, Screen Time).
+    private var header: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "keyboard.fill")
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 64, height: 64)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.accentColor))
+                .accessibilityHidden(true)
+            Text("Set Up Keyboard Pro")
+                .font(.title2.bold())
+            Text("Turn it on in the Settings app, then pick it on the keyboard.")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+
+    /// Full Access is only known once the keyboard has been opened.
+    private var fullAccessText: String {
+        switch status.fullAccess {
+        case true?:  return "On"
+        case false?: return "Off"
+        case nil:    return ""
+        }
+    }
+
     /// Step 1 not done: open this app's page in the Settings app (it has the
     /// Keyboards switch). Otherwise close the guide.
     private func primaryAction() {
@@ -119,80 +140,21 @@ struct SetupView: View {
     }
 }
 
-/// One step: a circle on the timeline (green tick when done), the step's
-/// number and title, and its sub-steps underneath.
-private struct TimelineStep<Content: View>: View {
-    let number: Int
-    let title: String
-    let done: Bool
-    let isLast: Bool
-    @ViewBuilder let content: () -> Content
-
-    private static var circle: CGFloat { 44 }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 0) {
-                marker
-                if !isLast {
-                    Rectangle()
-                        .fill(done ? Color.green : Color(.systemGray4))
-                        .frame(width: 4)
-                        .frame(maxHeight: .infinity)
-                }
-            }
-            .frame(width: Self.circle)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Step \(number)")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.green)
-                Text(title)
-                    .font(.title3.bold())
-                    .padding(.bottom, 8)
-                content()
-            }
-            .padding(.top, 2)
-            .padding(.bottom, isLast ? 0 : 32)
-        }
-        .fixedSize(horizontal: false, vertical: true)   // lets the line fill the step's height
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Step \(number), \(title)\(done ? ", done" : "")")
-    }
-
-    @ViewBuilder private var marker: some View {
-        if done {
-            ZStack {
-                Circle().fill(Color.green.opacity(0.3))
-                Circle().fill(Color.green).padding(4)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(.white)
-            }
-            .frame(width: Self.circle, height: Self.circle)
-        } else {
-            Circle()
-                .strokeBorder(Color(.systemGray3), lineWidth: 4)
-                .frame(width: Self.circle, height: Self.circle)
-        }
-    }
-}
-
-/// A line under a step: an icon (a green tick once done) and what to do.
-private struct SubStep: View {
+/// A Settings-style row: coloured icon, name, and its state in grey.
+private struct StatusRow: View {
     let icon: String
-    let text: String
-    let done: Bool
+    let color: Color
+    let title: String
+    let value: String
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: done ? "checkmark.circle.fill" : icon)
-                .foregroundColor(done ? .green : .primary)
-                .frame(width: 24)
-            Text(text)
+            SettingsIcon(name: icon, color: color)
+            Text(title)
+            Spacer()
+            Text(value)
+                .foregroundColor(.secondary)
         }
-        .padding(.vertical, 9)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(done ? "Done" : "")
     }
 }

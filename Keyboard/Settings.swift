@@ -336,7 +336,7 @@ final class KBSettings {
         set { d.set(newValue, forKey: "nightTo") }
     }
 
-    /// Keys touch each other: no gap between keys or rows.
+    /// Keys sit close together: a thin gap between keys and rows.
     var compactKeys: Bool {
         get { bool("compactKeys", false) }
         set { d.set(newValue, forKey: "compactKeys") }

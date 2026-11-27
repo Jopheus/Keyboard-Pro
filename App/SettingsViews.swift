@@ -92,7 +92,7 @@ struct AppearanceView: View {
                 Toggle("Number Row", isOn: store.binding(\.showNumberRow))
             }
 
-            Section(footer: Text("Keys touch each other, with no gap between them.")) {
+            Section(footer: Text("Keys sit close together, with only a thin gap between them.")) {
                 Toggle("Compact Keys", isOn: store.binding(\.compactKeys))
             }
 
