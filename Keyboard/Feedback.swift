@@ -156,10 +156,20 @@ final class SwitchFeedback {
         if let (style, intensity) = TapHaptic.style(feel.haptic) {
             hapticStyle = style
             hapticIntensity = intensity
+            // Wake the haptic engine now, so the first key doesn't wait for it.
+            let generator = generators[style.rawValue] ?? UIImpactFeedbackGenerator(style: style)
+            generators[style.rawValue] = generator
+            generator.prepare()
         } else {
             hapticStyle = nil
         }
         loadPack(feel.pack)
+    }
+
+    /// Call each time the keyboard appears: the haptic engine goes back to sleep
+    /// after a few seconds, and the first key would otherwise wait for it to wake.
+    func warmUp() {
+        if let style = hapticStyle { generators[style.rawValue]?.prepare() }
     }
 
     /// Call when a key goes down.
@@ -258,34 +268,54 @@ final class SwitchFeedback {
 
     /// Loads <pack>_press_generic_0…4 plus space / enter / backspace.
     /// A missing special key falls back to the ordinary key sound.
+    ///
+    /// The files are opened on a background queue: doing it on the main thread made
+    /// the first key after switching to this keyboard feel slow. Until they are
+    /// ready (a fraction of a second) key presses are silent.
     private func loadPack(_ pack: String) {
+        loadGeneration += 1
+        let generation = loadGeneration
+
         // Apple: the sounds iOS itself plays for key presses (no files needed).
         if pack == "Apple" {
             systemSounds = [.generic: 1104, .delete: 1155, .space: 1156, .enter: 1156]
             return
         }
-        prepareSession()
-        let bundle = Bundle(for: SwitchFeedback.self)
-        func take(_ name: String) -> [AVAudioPlayer]? {
-            guard let url = bundle.url(forResource: name, withExtension: "caf") else { return nil }
-            let copies = (0..<3).compactMap { _ -> AVAudioPlayer? in
-                guard let player = try? AVAudioPlayer(contentsOf: url) else { return nil }
-                player.enableRate = true        // lets each press vary slightly in pitch
-                player.prepareToPlay()
-                return player
+        loadQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.prepareSession()
+            let bundle = Bundle(for: SwitchFeedback.self)
+            func take(_ name: String) -> [AVAudioPlayer]? {
+                guard let url = bundle.url(forResource: name, withExtension: "caf") else { return nil }
+                let copies = (0..<2).compactMap { _ -> AVAudioPlayer? in
+                    guard let player = try? AVAudioPlayer(contentsOf: url) else { return nil }
+                    player.enableRate = true        // lets each press vary slightly in pitch
+                    player.prepareToPlay()
+                    return player
+                }
+                return copies.isEmpty ? nil : copies
             }
-            return copies.isEmpty ? nil : copies
-        }
-        for key in KeySound.allCases {
-            let base = "\(pack)_press_\(key.fileKey)"
-            let takes = key == .generic
-                ? (0..<5).compactMap { take("\(base)_\($0)") }
-                : [take(base)].compactMap { $0 }
-            if !takes.isEmpty { players[key] = takes }
-
-            if let up = take("\(pack)_release_\(key.fileKey)") { releasePlayers[key] = up }
+            var press: [KeySound: [[AVAudioPlayer]]] = [:]
+            var release: [KeySound: [AVAudioPlayer]] = [:]
+            for key in KeySound.allCases {
+                let base = "\(pack)_press_\(key.fileKey)"
+                let takes = key == .generic
+                    ? (0..<5).compactMap { take("\(base)_\($0)") }
+                    : [take(base)].compactMap { $0 }
+                if !takes.isEmpty { press[key] = takes }
+                if let up = take("\(pack)_release_\(key.fileKey)") { release[key] = up }
+            }
+            DispatchQueue.main.async {
+                // Skip if another pack was chosen while this one was loading.
+                guard generation == self.loadGeneration else { return }
+                self.players = press
+                self.releasePlayers = release
+            }
         }
     }
+
+    private var loadGeneration = 0
+    private let loadQueue = DispatchQueue(label: "keyboardpro.sounds", qos: .userInitiated)
 
     /// Key sounds mix with music and follow the ring/silent switch, like the
     /// system keyboard's clicks, instead of pausing whatever is playing.

@@ -708,6 +708,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         feedback.secureField = proxy.isSecureTextEntry ?? false
+        feedback.warmUp()
         // Decimal / punctuation number fields open on the symbol page.
         let type = proxy.keyboardType ?? .default
         let numeric = (type == .decimalPad || type == .numbersAndPunctuation)

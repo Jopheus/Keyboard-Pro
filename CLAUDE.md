@@ -16,6 +16,9 @@ Android keyboard — long-press any letter to type a symbol — plus "Tac Tile" 
   It runs `xcodegen generate`, builds an unsigned archive and uploads `KeyboardPro.ipa` as an artifact.
   In the GitHub repo it must live at `.github/workflows/build.yml`.
 - Push to GitHub, then check the Actions run for build errors. That build is the only compile check.
+- `scripts/install-on-phone.ps1 [-Push]`: waits for the Actions build of HEAD, downloads the .ipa to
+  `build/KeyboardPro.ipa`, opens Sideloadly (no CLI, so the user drops the .ipa in and presses Start).
+  Needs `gh auth login` once.
 - Targets: `KeyboardPro` (SwiftUI host app, `App/`) and `Keyboard` (app extension, `Keyboard/`).
   Deployment target iOS 15. Must run on iPhone 12 and newer. `RequestsOpenAccess: true` (needed for haptics).
 
