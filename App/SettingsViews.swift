@@ -92,6 +92,10 @@ struct AppearanceView: View {
                 Toggle("Number Row", isOn: store.binding(\.showNumberRow))
             }
 
+            Section(footer: Text("Long-press symbols follow the iPhone's 123 page: A is -, S is /, Z is . and so on. Symbols you changed yourself stay as you set them.")) {
+                Toggle("iPhone 123 Symbol Layout", isOn: store.binding(\.iosSymbolLayout))
+            }
+
             Section(footer: Text("Keys sit close together, with only a thin gap between them.")) {
                 Toggle("Compact Keys", isOn: store.binding(\.compactKeys))
             }

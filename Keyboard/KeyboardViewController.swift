@@ -552,7 +552,12 @@ final class KeyboardViewController: UIInputViewController {
     private var heightConstraint: NSLayoutConstraint?
     private var topConstraint: NSLayoutConstraint?
     private var isLandscape: Bool?
-    private var topInset: CGFloat = 30
+    private var topInset: CGFloat = 36
+    /// Gap between the suggestion bar and the first key row. Same as the gap
+    /// between key rows, so the space above and below the number row matches.
+    private var barGap: CGFloat = 8
+    /// The suggestion and emoji-search bars' bottom edges, which sit `barGap` above the keys.
+    private var barBottoms: [NSLayoutConstraint] = []
 
     private var allKeys: [KeyButton] = []
     private var letterKeys: [KeyButton] = []
@@ -772,15 +777,20 @@ final class KeyboardViewController: UIInputViewController {
 
     private func applyMetrics(landscape: Bool) {
         isLandscape = landscape
-        topInset = landscape ? 26 : 30
+        let rowGapV: CGFloat = settings.compactKeys ? 3 : (landscape ? 5 : 8)   // compact stays smaller
+        // The bar is 28 pt (24 landscape); below it the same gap as between rows.
+        barGap = rowGapV
+        topInset = (landscape ? 24 : 28) + barGap
+        barBottoms.forEach { $0.constant = -barGap }
         // Max: the key area can be made shorter or taller.
         // Without the number row the keyboard is one (short) row lower.
+        // The base heights grow with the bar gap, so the keys keep their size.
         let numbers = settings.showNumberRow
-        let base: CGFloat = landscape ? (numbers ? 228 : 192) : (numbers ? 292 : 246)
+        let base: CGFloat = (landscape ? (numbers ? 226 : 190) : (numbers ? 290 : 244)) + barGap
         let scaled = topInset + (base - topInset) * settings.effectiveHeightScale
-        heightConstraint?.constant = landscape ? min(scaled, 260) : scaled
+        heightConstraint?.constant = landscape ? min(scaled, 260 + barGap) : scaled
         topConstraint?.constant = topInset
-        rowsStack.spacing = settings.compactKeys ? 3 : (landscape ? 5 : 8)   // compact stays smaller
+        rowsStack.spacing = rowGapV
         popup.font = .systemFont(ofSize: landscape ? 18 : 24)
         emojiList?.collectionViewLayout.invalidateLayout()
         applyOneHanded(showsKeys: page != .emoji && page != .settings)
@@ -1799,13 +1809,15 @@ final class KeyboardViewController: UIInputViewController {
         actionSlot.addAction(UIAction { [weak self] _ in self?.tapActionSlot() }, for: .touchUpInside)
         suggestionBar.addArrangedSubview(actionSlot)
 
+        let barBottom = suggestionBar.bottomAnchor.constraint(equalTo: rowsStack.topAnchor, constant: -barGap)
+        barBottoms.append(barBottom)
         NSLayoutConstraint.activate(slotConstraints + [
             actionSlot.widthAnchor.constraint(equalToConstant: 40),
             gear.widthAnchor.constraint(equalToConstant: 40),
             suggestionBar.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 3),
             suggestionBar.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -3),
             suggestionBar.topAnchor.constraint(equalTo: surface.topAnchor),
-            suggestionBar.bottomAnchor.constraint(equalTo: rowsStack.topAnchor, constant: -2),
+            barBottom,
         ])
     }
 
@@ -2178,6 +2190,8 @@ final class KeyboardViewController: UIInputViewController {
         searchBar.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(searchBar)
 
+        let searchBarBottom = searchBar.bottomAnchor.constraint(equalTo: rowsStack.topAnchor, constant: -barGap)
+        barBottoms.append(searchBarBottom)
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 22),
             close.widthAnchor.constraint(equalToConstant: 36),
@@ -2192,7 +2206,7 @@ final class KeyboardViewController: UIInputViewController {
             searchBar.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 8),
             searchBar.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -3),
             searchBar.topAnchor.constraint(equalTo: surface.topAnchor),
-            searchBar.bottomAnchor.constraint(equalTo: rowsStack.topAnchor, constant: -2),
+            searchBarBottom,
         ])
     }
 
@@ -2580,7 +2594,7 @@ final class KeyboardViewController: UIInputViewController {
     private func showPopup(_ text: String, over key: KeyButton) {
         let f = key.convert(key.bounds, to: view)
         let w = max(f.width + 12, 46)
-        let h = topInset - 2
+        let h: CGFloat = isLandscape == true ? 24 : 28    // the bar's height
         let x = min(max(2, f.midX - w / 2), view.bounds.width - w - 2)
         let y = max(0, f.minY - h - 2)
         popup.frame = CGRect(x: x, y: y, width: w, height: h)

@@ -80,7 +80,7 @@ final class KBSettings {
         "rightKeyShown", "rowKeyShown", "symbolMap", "historyOn", "heightScale", "showHints",
         "oneHanded", "smartPunctuationOn", "showNumberRow", "soundVolume", "emojiSuggestionsOn",
         "calculatorOn", "emailMemoryOn", "emailData", "adaptiveVariation", "adaptiveFast",
-        "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys", "recentEmoji", "myCombos", "customWords", "maxUnlocked", "wechatRemoved",
+        "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys", "iosSymbolLayout", "recentEmoji", "myCombos", "customWords", "maxUnlocked", "wechatRemoved",
     ]
 
     /// Settings saved before the shared store existed lived in this side's
@@ -119,6 +119,16 @@ final class KBSettings {
         "z": "*", "x": "\"", "c": "'", "v": ":", "b": ";",
         "n": "/", "m": "?",
     ]
+
+    /// Follows the iPhone's 123 page: the second row (- / : ; ( ) $ & @) sits on
+    /// A–L and the third row (. , ? ! ') on Z–B. Q–P keep their defaults and N, M
+    /// take # and * so those symbols stay reachable.
+    static let iosSymbols: [String: String] = defaultSymbols.merging([
+        "a": "-", "s": "/", "d": ":", "f": ";", "g": "(", "h": ")",
+        "j": "$", "k": "&", "l": "@",
+        "z": ".", "x": ",", "c": "?", "v": "!", "b": "'",
+        "n": "#", "m": "*",
+    ]) { _, ios in ios }
 
     /// Symbols offered when remapping a letter.
     static let symbolChoices: [String] =
@@ -179,7 +189,7 @@ final class KBSettings {
                     "leftKeyShown", "rightKeyShown", "rowKeyShown", "symbolMap", "historyOn",
                     "heightScale", "showHints", "oneHanded", "smartPunctuationOn", "showNumberRow", "soundVolume",
                     "emojiSuggestionsOn", "calculatorOn", "emailMemoryOn", "adaptiveVariation",
-                    "adaptiveFast", "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys"] {
+                    "adaptiveFast", "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys", "iosSymbolLayout"] {
             d.removeObject(forKey: key)
         }
     }
@@ -337,6 +347,11 @@ final class KBSettings {
     }
 
     /// Keys sit close together: a thin gap between keys and rows.
+    /// Long-press symbols follow the iPhone's 123 page instead of the defaults.
+    var iosSymbolLayout: Bool {
+        get { bool("iosSymbolLayout", false) }
+        set { d.set(newValue, forKey: "iosSymbolLayout") }
+    }
     var compactKeys: Bool {
         get { bool("compactKeys", false) }
         set { d.set(newValue, forKey: "compactKeys") }
@@ -434,8 +449,9 @@ final class KBSettings {
     // MARK: What the keyboard actually uses (Max features fall back when locked)
 
     var effectiveSymbols: [String: String] {
-        guard maxUnlocked else { return Self.defaultSymbols }
-        return Self.defaultSymbols.merging(symbolMap) { _, custom in custom }
+        let base = iosSymbolLayout ? Self.iosSymbols : Self.defaultSymbols
+        guard maxUnlocked else { return base }
+        return base.merging(symbolMap) { _, custom in custom }
     }
     var effectiveHeightScale: CGFloat {
         maxUnlocked ? CGFloat(heightScale) : 1

@@ -339,6 +339,12 @@ final class SettingsPanel: UIView {
         add(note("When off, the keyboard is shorter and holding q–p types 1–0. "
                  + "The ?123 page always shows numbers."))
 
+        add(row("iPhone 123 symbols", toggle(settings.iosSymbolLayout) { [weak self] in
+            self?.settings.iosSymbolLayout = $0
+            self?.onHeightChanged?()
+        }))
+        add(note("Long-press symbols follow the iPhone's 123 page: A is -, S is /, Z is . and so on."))
+
         add(row("Compact keys", toggle(settings.compactKeys) { [weak self] in
             self?.settings.compactKeys = $0
             self?.onHeightChanged?()
