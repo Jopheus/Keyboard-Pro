@@ -472,8 +472,42 @@ final class KeyboardSurface: UIView {
     /// Views (suggestion bar, emoji list, settings) that handle their own touches.
     var passthroughs: [UIView] = []
 
+    /// Height of the strip along the top edge that resizes the keyboard when
+    /// dragged. 0 = resizing is off.
+    var dragZone: CGFloat = 0
+    var onDragBegan: (() -> Void)?
+    /// Points the finger has moved up since the drag began (negative = down).
+    var onDrag: ((CGFloat) -> Void)?
+    var onDragEnded: (() -> Void)?
+    private var dragStartY: CGFloat?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard dragZone > 0, let t = touches.first, t.location(in: self).y < dragZone else {
+            return super.touchesBegan(touches, with: event)
+        }
+        dragStartY = t.location(in: nil).y      // window coordinates: they don't move as the keyboard resizes
+        onDragBegan?()
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let start = dragStartY, let t = touches.first else {
+            return super.touchesMoved(touches, with: event)
+        }
+        onDrag?(start - t.location(in: nil).y)
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard dragStartY != nil else { return super.touchesEnded(touches, with: event) }
+        dragStartY = nil
+        onDragEnded?()
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard dragStartY != nil else { return super.touchesCancelled(touches, with: event) }
+        dragStartY = nil
+        onDragEnded?()
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard bounds.contains(point), !isHidden, isUserInteractionEnabled else { return nil }
+        if dragZone > 0, point.y < dragZone { return self }
         for p in passthroughs where !p.isHidden && p.convert(p.bounds, to: self).contains(point) {
             return super.hitTest(point, with: event)
         }
@@ -556,6 +590,10 @@ final class KeyboardViewController: UIInputViewController {
     /// Gap between the suggestion bar and the first key row. Same as the gap
     /// between key rows, so the space above and below the number row matches.
     private var barGap: CGFloat = 8
+    /// Space above the suggestion and search bars, so the gear and paste icons
+    /// don't touch the top edge of the keyboard.
+    private var barPad: CGFloat = 7
+    private var barTops: [NSLayoutConstraint] = []
     /// The suggestion and emoji-search bars' bottom edges, which sit `barGap` above the keys.
     private var barBottoms: [NSLayoutConstraint] = []
 
@@ -689,6 +727,7 @@ final class KeyboardViewController: UIInputViewController {
         rowsTrailing = trailing
         NSLayoutConstraint.activate([leading, trailing])
         setUpSidePanel()
+        setUpHeightDrag()
 
         setUpSuggestionBar()
         applyTheme()
@@ -775,20 +814,55 @@ final class KeyboardViewController: UIInputViewController {
         refreshReturnKey()
     }
 
+    /// Height at 100 % size (set in applyMetrics) and the live drag state.
+    private var heightBase: CGFloat = 292
+    private var dragStartHeight: CGFloat = 0
+    private var dragScale: Double?
+
+    private func keyboardHeight(scale: CGFloat) -> CGFloat {
+        let scaled = topInset + (heightBase - topInset) * scale
+        return isLandscape == true ? min(scaled, 260 + barGap + barPad) : scaled
+    }
+
+    /// Drag the top edge: up = taller, down = shorter, within the 85–125 % range.
+    private func setUpHeightDrag() {
+        surface.onDragBegan = { [weak self] in
+            guard let self = self else { return }
+            self.dragStartHeight = self.heightConstraint?.constant ?? 0
+            self.dragScale = nil
+        }
+        surface.onDrag = { [weak self] up in
+            guard let self = self, self.heightBase > self.topInset else { return }
+            let raw = (self.dragStartHeight + up - self.topInset) / (self.heightBase - self.topInset)
+            let scale = min(max(Double(raw), 0.85), 1.25)
+            self.dragScale = scale
+            self.heightConstraint?.constant = self.keyboardHeight(scale: CGFloat(scale))
+        }
+        surface.onDragEnded = { [weak self] in
+            guard let self = self, let scale = self.dragScale else { return }
+            self.settings.heightScale = scale       // the app's slider shows the same value
+            self.dragScale = nil
+        }
+    }
+
     private func applyMetrics(landscape: Bool) {
         isLandscape = landscape
         let rowGapV: CGFloat = settings.compactKeys ? 3 : (landscape ? 5 : 8)   // compact stays smaller
         // The bar is 28 pt (24 landscape); below it the same gap as between rows.
         barGap = rowGapV
-        topInset = (landscape ? 24 : 28) + barGap
+        barPad = landscape ? 4 : 7
+        topInset = (landscape ? 24 : 28) + barGap + barPad
         barBottoms.forEach { $0.constant = -barGap }
+        barTops.forEach { $0.constant = barPad }
         // Max: the key area can be made shorter or taller.
         // Without the number row the keyboard is one (short) row lower.
         // The base heights grow with the bar gap, so the keys keep their size.
         let numbers = settings.showNumberRow
-        let base: CGFloat = (landscape ? (numbers ? 226 : 190) : (numbers ? 290 : 244)) + barGap
-        let scaled = topInset + (base - topInset) * settings.effectiveHeightScale
-        heightConstraint?.constant = landscape ? min(scaled, 260 + barGap) : scaled
+        let base: CGFloat = (landscape ? (numbers ? 226 : 190) : (numbers ? 290 : 244)) + barGap + barPad
+        heightBase = base
+        heightConstraint?.constant = keyboardHeight(scale: settings.effectiveHeightScale)
+        // Max: dragging the top edge of the keyboard changes the height.
+        surface.dragZone = settings.maxUnlocked ? barPad + 3 : 0
         topConstraint?.constant = topInset
         rowsStack.spacing = rowGapV
         popup.font = .systemFont(ofSize: landscape ? 18 : 24)
@@ -1811,12 +1885,14 @@ final class KeyboardViewController: UIInputViewController {
 
         let barBottom = suggestionBar.bottomAnchor.constraint(equalTo: rowsStack.topAnchor, constant: -barGap)
         barBottoms.append(barBottom)
+        let barTop = suggestionBar.topAnchor.constraint(equalTo: surface.topAnchor, constant: barPad)
+        barTops.append(barTop)
         NSLayoutConstraint.activate(slotConstraints + [
             actionSlot.widthAnchor.constraint(equalToConstant: 40),
             gear.widthAnchor.constraint(equalToConstant: 40),
             suggestionBar.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 3),
             suggestionBar.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -3),
-            suggestionBar.topAnchor.constraint(equalTo: surface.topAnchor),
+            barTop,
             barBottom,
         ])
     }
@@ -2192,6 +2268,8 @@ final class KeyboardViewController: UIInputViewController {
 
         let searchBarBottom = searchBar.bottomAnchor.constraint(equalTo: rowsStack.topAnchor, constant: -barGap)
         barBottoms.append(searchBarBottom)
+        let searchBarTop = searchBar.topAnchor.constraint(equalTo: surface.topAnchor, constant: barPad)
+        barTops.append(searchBarTop)
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 22),
             close.widthAnchor.constraint(equalToConstant: 36),
@@ -2205,7 +2283,7 @@ final class KeyboardViewController: UIInputViewController {
             searchResults.heightAnchor.constraint(equalTo: searchScroll.frameLayoutGuide.heightAnchor),
             searchBar.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 8),
             searchBar.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -3),
-            searchBar.topAnchor.constraint(equalTo: surface.topAnchor),
+            searchBarTop,
             searchBarBottom,
         ])
     }
