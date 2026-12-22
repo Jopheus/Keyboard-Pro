@@ -94,6 +94,9 @@ final class KeyButton: UIControl {
     /// Whether letter keys show their long-press symbol in the corner.
     static var showHints = true
 
+    /// Colour of the corner hints: softer than the letter, but easy to read.
+    static let hintColor = UIColor.label.withAlphaComponent(0.78)
+
     /// Compact layout: keys sit close together, so their corners are only slightly rounded.
     static var compact = false
 
@@ -117,14 +120,14 @@ final class KeyButton: UIControl {
             let badge = UIImageView(image: UIImage(
                 systemName: "envelope.fill",
                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .medium)))
-            badge.tintColor = .tertiaryLabel
+            badge.tintColor = Self.hintColor
             badge.contentMode = .scaleAspectFit
             badge.isUserInteractionEnabled = false
             badge.translatesAutoresizingMaskIntoConstraints = false
             addSubview(badge)
             NSLayoutConstraint.activate([
                 badge.topAnchor.constraint(equalTo: topAnchor, constant: 3),
-                badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+                badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
             ])
             emailBadge = badge
         }
@@ -176,23 +179,25 @@ final class KeyButton: UIControl {
         setIcon(icon)
 
         hintLabel.text = alternate
-        hintLabel.textColor = .secondaryLabel
-        hintLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        hintLabel.textColor = Self.hintColor
+        hintLabel.font = .systemFont(ofSize: 12, weight: .semibold)
         hintLabel.isHidden = !Self.showHints
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hintLabel)
 
+        // The letter moves down a little to make room for the symbol above it.
+        let titleDrop: CGFloat = (alternate != nil && Self.showHints) ? 2 : 0
         NSLayoutConstraint.activate([
             titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: titleDrop),
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 2),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
             iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             // The Paste icon is drawn 40% smaller than other key icons.
             iconView.heightAnchor.constraint(equalToConstant: kind == .paste ? 12 : 20),
-            hintLabel.topAnchor.constraint(equalTo: topAnchor, constant: 1),
-            hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            hintLabel.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
         ])
         NotificationCenter.default.addObserver(self, selector: #selector(styleDidChange),
                                                name: Self.styleChanged, object: nil)
@@ -263,7 +268,7 @@ final class KeyButton: UIControl {
     /// Switches between solid keys and frosted glass keys.
     private func applyStyle() {
         let glass = usesGlass
-        let radius: CGFloat = glass ? KeyGlass.cornerRadius : 6
+        let radius: CGFloat = glass ? KeyGlass.cornerRadius : (Self.compact ? 4 : 6)
         layer.cornerRadius = radius
         layer.cornerCurve = .continuous
         layer.shadowOpacity = glass ? 0 : 0.25      // glass casts no hard shadow
@@ -324,6 +329,89 @@ final class KeyButton: UIControl {
         } else {
             backgroundColor = functionLook ? Self.functionColor : Self.normalColor
         }
+    }
+}
+
+// MARK: - Key popup
+
+/// The balloon that grows out of a pressed key, like the iPhone keyboard's:
+/// a large letter above, narrowing down into the key itself.
+final class KeyPopup: UIView {
+    private let label = UILabel()
+
+    override class var layerClass: AnyClass { CAShapeLayer.self }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false        // touches go to the keys underneath
+        accessibilityElementsHidden = true      // VoiceOver already reads the key
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.3
+        layer.shadowRadius = 3
+        layer.shadowOffset = CGSize(width: 0, height: 1)
+        label.textColor = .label
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.4
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
+
+    /// `key` is the pressed key's frame in the superview's coordinates.
+    func show(_ text: String, key: CGRect, keyRadius: CGFloat, in bounds: CGRect) {
+        let neck: CGFloat = 6                               // where the balloon narrows
+        // The balloon can't leave the keyboard, so it is lower over the top row.
+        let headHeight = max(min(48, key.minY - neck - 1), 20)
+        let headWidth = min(key.width + 24, bounds.width - 4)
+        let headX = min(max(2, key.midX - headWidth / 2), bounds.width - headWidth - 2)
+        let head = CGRect(x: headX, y: key.minY - neck - headHeight,
+                          width: headWidth, height: headHeight)
+        frame = head.union(key)
+
+        let h = head.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        let k = key.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        let path = Self.balloon(head: h, key: k, keyRadius: keyRadius).cgPath
+        (layer as? CAShapeLayer)?.path = path
+        (layer as? CAShapeLayer)?.fillColor =
+            KeyButton.normalColor.resolvedColor(with: traitCollection).cgColor
+        layer.shadowPath = path
+
+        label.text = text
+        label.font = .systemFont(ofSize: min(34, headHeight * 0.75))
+        label.frame = h.insetBy(dx: 4, dy: 0)
+        isHidden = false
+    }
+
+    private static func balloon(head h: CGRect, key k: CGRect, keyRadius kr: CGFloat) -> UIBezierPath {
+        let r: CGFloat = 10
+        let bend = h.maxY - 6               // the sides start curving in here …
+        let join = k.minY + 6               // … and meet the key here
+        let middle = (bend + join) / 2
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: h.minX + r, y: h.minY))
+        path.addLine(to: CGPoint(x: h.maxX - r, y: h.minY))
+        path.addArc(withCenter: CGPoint(x: h.maxX - r, y: h.minY + r), radius: r,
+                    startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+        path.addLine(to: CGPoint(x: h.maxX, y: bend))
+        path.addCurve(to: CGPoint(x: k.maxX, y: join),
+                      controlPoint1: CGPoint(x: h.maxX, y: middle),
+                      controlPoint2: CGPoint(x: k.maxX, y: middle))
+        path.addLine(to: CGPoint(x: k.maxX, y: k.maxY - kr))
+        path.addArc(withCenter: CGPoint(x: k.maxX - kr, y: k.maxY - kr), radius: kr,
+                    startAngle: 0, endAngle: .pi / 2, clockwise: true)
+        path.addLine(to: CGPoint(x: k.minX + kr, y: k.maxY))
+        path.addArc(withCenter: CGPoint(x: k.minX + kr, y: k.maxY - kr), radius: kr,
+                    startAngle: .pi / 2, endAngle: .pi, clockwise: true)
+        path.addLine(to: CGPoint(x: k.minX, y: join))
+        path.addCurve(to: CGPoint(x: h.minX, y: bend),
+                      controlPoint1: CGPoint(x: k.minX, y: middle),
+                      controlPoint2: CGPoint(x: h.minX, y: middle))
+        path.addLine(to: CGPoint(x: h.minX, y: h.minY + r))
+        path.addArc(withCenter: CGPoint(x: h.minX + r, y: h.minY + r), radius: r,
+                    startAngle: .pi, endAngle: .pi * 1.5, clockwise: true)
+        path.close()
+        return path
     }
 }
 
@@ -479,29 +567,34 @@ final class KeyboardSurface: UIView {
     /// Points the finger has moved up since the drag began (negative = down).
     var onDrag: ((CGFloat) -> Void)?
     var onDragEnded: (() -> Void)?
-    private var dragStartY: CGFloat?
+    private var dragStart: CGFloat?
+
+    /// Measured from the bottom edge, which stays put while the top edge moves.
+    private func distanceFromBottom(_ touch: UITouch) -> CGFloat {
+        bounds.height - touch.location(in: self).y
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard dragZone > 0, let t = touches.first, t.location(in: self).y < dragZone else {
             return super.touchesBegan(touches, with: event)
         }
-        dragStartY = t.location(in: nil).y      // window coordinates: they don't move as the keyboard resizes
+        dragStart = distanceFromBottom(t)
         onDragBegan?()
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let start = dragStartY, let t = touches.first else {
+        guard let start = dragStart, let t = touches.first else {
             return super.touchesMoved(touches, with: event)
         }
-        onDrag?(start - t.location(in: nil).y)
+        onDrag?(distanceFromBottom(t) - start)
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard dragStartY != nil else { return super.touchesEnded(touches, with: event) }
-        dragStartY = nil
+        guard dragStart != nil else { return super.touchesEnded(touches, with: event) }
+        dragStart = nil
         onDragEnded?()
     }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard dragStartY != nil else { return super.touchesCancelled(touches, with: event) }
-        dragStartY = nil
+        guard dragStart != nil else { return super.touchesCancelled(touches, with: event) }
+        dragStart = nil
         onDragEnded?()
     }
 
@@ -641,7 +734,7 @@ final class KeyboardViewController: UIInputViewController {
     private var deleteTimer: Timer?
     private var shiftHoldTimer: Timer?
     private var shiftLockedByHold = false
-    private let popup = UILabel()
+    private let popup = KeyPopup()
     private let picker = LongPressPicker()
 
     // Space bar cursor control
@@ -733,12 +826,6 @@ final class KeyboardViewController: UIInputViewController {
         applyTheme()
         feedback.reload(settings)
 
-        popup.textAlignment = .center
-        popup.font = .systemFont(ofSize: 24)
-        popup.textColor = .label
-        popup.backgroundColor = KeyButton.normalColor
-        popup.layer.cornerRadius = 8
-        popup.clipsToBounds = true
         popup.isHidden = true
         view.addSubview(popup)
         picker.isHidden = true
@@ -818,6 +905,17 @@ final class KeyboardViewController: UIInputViewController {
     private var heightBase: CGFloat = 292
     private var dragStartHeight: CGFloat = 0
     private var dragScale: Double?
+    /// The small grey pill on the top edge that shows it can be dragged.
+    private let dragHandle = UIView()
+    private var dragHandleCenter: NSLayoutConstraint?
+
+    /// Max only, and only while the keys are showing.
+    private func refreshDragHandle(showsKeys: Bool) {
+        let on = settings.maxUnlocked && showsKeys
+        surface.dragZone = on ? barPad + 3 : 0
+        dragHandle.isHidden = !on
+        dragHandleCenter?.constant = barPad / 2
+    }
 
     private func keyboardHeight(scale: CGFloat) -> CGFloat {
         let scaled = topInset + (heightBase - topInset) * scale
@@ -826,20 +924,42 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Drag the top edge: up = taller, down = shorter, within the 85–125 % range.
     private func setUpHeightDrag() {
+        dragHandle.backgroundColor = .tertiaryLabel
+        dragHandle.layer.cornerRadius = 1.5
+        dragHandle.isUserInteractionEnabled = false
+        dragHandle.isHidden = true
+        dragHandle.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(dragHandle)
+        let center = dragHandle.centerYAnchor.constraint(equalTo: surface.topAnchor, constant: barPad / 2)
+        dragHandleCenter = center
+        NSLayoutConstraint.activate([
+            dragHandle.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
+            dragHandle.widthAnchor.constraint(equalToConstant: 36),
+            dragHandle.heightAnchor.constraint(equalToConstant: 3),
+            center,
+        ])
+
         surface.onDragBegan = { [weak self] in
             guard let self = self else { return }
+            self.dragHandle.backgroundColor = .label
             self.dragStartHeight = self.heightConstraint?.constant ?? 0
             self.dragScale = nil
         }
         surface.onDrag = { [weak self] up in
             guard let self = self, self.heightBase > self.topInset else { return }
             let raw = (self.dragStartHeight + up - self.topInset) / (self.heightBase - self.topInset)
-            let scale = min(max(Double(raw), 0.85), 1.25)
+            var scale = min(max(Double(raw), 0.85), 1.25)
+            // Clicks into place at the normal size, with a light tap.
+            if abs(scale - 1) < 0.02 { scale = 1 }
+            let before = self.dragScale ?? self.settings.effectiveHeightScaleValue
+            if scale == 1, before != 1 { Haptics.play(1) }
             self.dragScale = scale
             self.heightConstraint?.constant = self.keyboardHeight(scale: CGFloat(scale))
         }
         surface.onDragEnded = { [weak self] in
-            guard let self = self, let scale = self.dragScale else { return }
+            guard let self = self else { return }
+            self.dragHandle.backgroundColor = .tertiaryLabel
+            guard let scale = self.dragScale else { return }
             self.settings.heightScale = scale       // the app's slider shows the same value
             self.dragScale = nil
         }
@@ -861,11 +981,8 @@ final class KeyboardViewController: UIInputViewController {
         let base: CGFloat = (landscape ? (numbers ? 226 : 190) : (numbers ? 290 : 244)) + barGap + barPad
         heightBase = base
         heightConstraint?.constant = keyboardHeight(scale: settings.effectiveHeightScale)
-        // Max: dragging the top edge of the keyboard changes the height.
-        surface.dragZone = settings.maxUnlocked ? barPad + 3 : 0
         topConstraint?.constant = topInset
         rowsStack.spacing = rowGapV
-        popup.font = .systemFont(ofSize: landscape ? 18 : 24)
         emojiList?.collectionViewLayout.invalidateLayout()
         applyOneHanded(showsKeys: page != .emoji && page != .settings)
     }
@@ -1917,6 +2034,28 @@ final class KeyboardViewController: UIInputViewController {
         return (word, previous.isEmpty ? nil : previous)
     }
 
+    /// Words to begin a sentence with, so the bar isn't blank before typing.
+    /// Not in search, address, password or number fields, where they don't help.
+    private func sentenceStarters() -> [String] {
+        guard fieldKind == 0, !(proxy.isSecureTextEntry ?? false),
+              (proxy.autocapitalizationType ?? .sentences) != .none else { return [] }
+        switch proxy.keyboardType ?? .default {
+        case .default, .asciiCapable, .twitter: break
+        default: return []
+        }
+        switch proxy.returnKeyType ?? .default {
+        case .go, .google, .yahoo, .search, .route: return []
+        default: break
+        }
+        let before = proxy.documentContextBeforeInput ?? ""
+        if let last = before.last {
+            guard last.isWhitespace else { return [] }
+            let end = before.last { $0 != " " }
+            guard end == nil || end?.isNewline == true || ".!?".contains(end!) else { return [] }
+        }
+        return ["I", "The", "Thanks"]
+    }
+
     private func refreshSuggestions() {
         guard page != .emoji, page != .settings, emojiQuery == nil else { return }
         checkClipboard()
@@ -1967,6 +2106,9 @@ final class KeyboardViewController: UIInputViewController {
             if settings.emojiSuggestionsOn, let emoji = EmojiNames.emoji(forWord: context.word) {
                 if list.count >= 3 { list.removeLast() }
                 list.append(Suggestion(title: emoji, text: emoji, isAdd: false, isEmoji: true))
+            }
+            if list.isEmpty {
+                list = sentenceStarters().map { Suggestion(title: $0, text: $0, isAdd: false) }
             }
         }
 
@@ -2396,6 +2538,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Off in landscape and on the emoji and settings pages.
     private func applyOneHanded(showsKeys: Bool) {
+        refreshDragHandle(showsKeys: showsKeys)
         let mode = (isLandscape == true || !showsKeys) ? 0 : settings.oneHanded
         NSLayoutConstraint.deactivate(sideLeft + sideRight)
         rowsLeading?.isActive = (mode != 2)
@@ -2634,6 +2777,7 @@ final class KeyboardViewController: UIInputViewController {
         panel.isHidden = false
         rowsStack.isHidden = true
         suggestionBar.isHidden = true
+        refreshDragHandle(showsKeys: false)
         surface.passthroughs = [panel]
     }
 
@@ -2642,6 +2786,7 @@ final class KeyboardViewController: UIInputViewController {
         panel.isHidden = true
         rowsStack.isHidden = false
         suggestionBar.isHidden = false
+        refreshDragHandle(showsKeys: true)
         surface.passthroughs = [suggestionBar, searchBar, sidePanel]
         if refresh { refreshSuggestions() }
     }
@@ -2670,14 +2815,8 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: Popup
 
     private func showPopup(_ text: String, over key: KeyButton) {
-        let f = key.convert(key.bounds, to: view)
-        let w = max(f.width + 12, 46)
-        let h: CGFloat = isLandscape == true ? 24 : 28    // the bar's height
-        let x = min(max(2, f.midX - w / 2), view.bounds.width - w - 2)
-        let y = max(0, f.minY - h - 2)
-        popup.frame = CGRect(x: x, y: y, width: w, height: h)
-        popup.text = text
-        popup.isHidden = false
+        popup.show(text, key: key.convert(key.bounds, to: view),
+                   keyRadius: key.layer.cornerRadius, in: view.bounds)
         view.bringSubviewToFront(popup)
     }
 

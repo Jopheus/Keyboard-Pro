@@ -92,10 +92,6 @@ struct AppearanceView: View {
                 Toggle("Number Row", isOn: store.binding(\.showNumberRow))
             }
 
-            Section(footer: Text("Long-press symbols follow the iPhone's 123 page: A is -, S is /, Z is . and so on. Symbols you changed yourself stay as you set them.")) {
-                Toggle("iPhone 123 Symbol Layout", isOn: store.binding(\.iosSymbolLayout))
-            }
-
             Section(footer: Text("Keys sit close together, with only a thin gap between them.")) {
                 Toggle("Compact Keys", isOn: store.binding(\.compactKeys))
             }
@@ -133,6 +129,11 @@ struct TypingView: View {
         Choice(0, "Off"), Choice(1, "Light"), Choice(2, "Medium"), Choice(3, "Strong"),
     ]
 
+    static let symbolLayoutChoices: [Choice<Bool>] = [
+        Choice(false, "Keyboard Pro", "A is @, S is #, Z is *"),
+        Choice(true, "iPhone 123", "Same order as the iPhone's 123 page: A is -, S is /, Z is ."),
+    ]
+
     var body: some View {
         let isMax = store.s.maxUnlocked
         Form {
@@ -161,6 +162,14 @@ struct TypingView: View {
 
             Section(header: Text("Long Press"),
                     footer: Text("How long to hold a letter before it types its symbol.")) {
+                NavigationLink(destination: ChoiceList(
+                    title: "Symbol Layout",
+                    sections: [ChoiceSection(choices: Self.symbolLayoutChoices)],
+                    current: { store.s.iosSymbolLayout },
+                    pick: { value in store.update { $0.iosSymbolLayout = value } })) {
+                    ValueRow(title: "Symbol Layout",
+                             value: store.s.iosSymbolLayout ? "iPhone 123" : "Keyboard Pro")
+                }
                 Toggle("Symbol Hints on Keys", isOn: store.binding(\.showHints))
                 NavigationLink(destination: ChoiceList(
                     title: "Vibration",

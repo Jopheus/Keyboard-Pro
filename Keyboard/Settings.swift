@@ -453,9 +453,8 @@ final class KBSettings {
         guard maxUnlocked else { return base }
         return base.merging(symbolMap) { _, custom in custom }
     }
-    var effectiveHeightScale: CGFloat {
-        maxUnlocked ? CGFloat(heightScale) : 1
-    }
+    var effectiveHeightScaleValue: Double { maxUnlocked ? heightScale : 1 }
+    var effectiveHeightScale: CGFloat { CGFloat(effectiveHeightScaleValue) }
     /// The Tac Tile sound and vibration in use. Without Max only the four
     /// presets are available, so any other mix falls back to the Brown preset.
     var effectiveFeel: (pack: String, haptic: Int) {
