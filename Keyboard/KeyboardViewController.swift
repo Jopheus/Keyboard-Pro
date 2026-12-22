@@ -877,6 +877,7 @@ final class KeyboardViewController: UIInputViewController {
         let landscape = view.bounds.width > 500
         if landscape != isLandscape { applyMetrics(landscape: landscape) }
         if builtWithGlobe != needsInputModeSwitchKey { buildKeyboard() }
+        placeDraggedContent()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -905,6 +906,10 @@ final class KeyboardViewController: UIInputViewController {
     private var heightBase: CGFloat = 292
     private var dragStartHeight: CGFloat = 0
     private var dragScale: Double?
+    /// The height the keys should fill, once a drag has begun. nil = the whole keyboard.
+    private var dragTarget: CGFloat?
+    /// Empty space above the bar while dragging (see placeDraggedContent).
+    private var contentOffset: CGFloat = 0
     /// The small grey pill on the top edge that shows it can be dragged.
     private let dragHandle = UIView()
     private var dragHandleCenter: NSLayoutConstraint?
@@ -914,7 +919,20 @@ final class KeyboardViewController: UIInputViewController {
         let on = settings.maxUnlocked && showsKeys
         surface.dragZone = on ? barPad + 3 : 0
         dragHandle.isHidden = !on
-        dragHandleCenter?.constant = barPad / 2
+        dragHandleCenter?.constant = contentOffset + barPad / 2
+    }
+
+    /// Changing the keyboard's real height is slow: iOS and the app behind it
+    /// both have to lay out again. So a drag makes the keyboard its tallest once,
+    /// moves only the bar and keys inside it, and sets the real height on release.
+    /// Also runs when iOS applies a new height, so the keys stay put meanwhile.
+    private func placeDraggedContent() {
+        let offset = dragTarget.map { max(0, view.bounds.height - $0) } ?? 0
+        guard offset != contentOffset else { return }
+        contentOffset = offset
+        barTops.forEach { $0.constant = offset + barPad }
+        topConstraint?.constant = offset + topInset
+        dragHandleCenter?.constant = offset + barPad / 2
     }
 
     private func keyboardHeight(scale: CGFloat) -> CGFloat {
@@ -946,15 +964,19 @@ final class KeyboardViewController: UIInputViewController {
             self.dragScale = nil
         }
         surface.onDrag = { [weak self] up in
-            guard let self = self, self.heightBase > self.topInset else { return }
+            guard let self = self, self.heightBase > self.topInset,
+                  self.dragScale != nil || abs(up) > 3 else { return }    // a tap isn't a drag
             let raw = (self.dragStartHeight + up - self.topInset) / (self.heightBase - self.topInset)
             var scale = min(max(Double(raw), 0.85), 1.25)
             // Clicks into place at the normal size, with a light tap.
-            if abs(scale - 1) < 0.02 { scale = 1 }
+            if abs(scale - 1) < 0.012 { scale = 1 }
             let before = self.dragScale ?? self.settings.effectiveHeightScaleValue
             if scale == 1, before != 1 { Haptics.play(1) }
             self.dragScale = scale
-            self.heightConstraint?.constant = self.keyboardHeight(scale: CGFloat(scale))
+            self.dragTarget = self.keyboardHeight(scale: CGFloat(scale))
+            let tallest = self.keyboardHeight(scale: 1.25)
+            if self.heightConstraint?.constant != tallest { self.heightConstraint?.constant = tallest }
+            self.placeDraggedContent()
         }
         surface.onDragEnded = { [weak self] in
             guard let self = self else { return }
@@ -962,6 +984,7 @@ final class KeyboardViewController: UIInputViewController {
             guard let scale = self.dragScale else { return }
             self.settings.heightScale = scale       // the app's slider shows the same value
             self.dragScale = nil
+            self.heightConstraint?.constant = self.keyboardHeight(scale: CGFloat(scale))
         }
     }
 
@@ -972,6 +995,8 @@ final class KeyboardViewController: UIInputViewController {
         barGap = rowGapV
         barPad = landscape ? 4 : 7
         topInset = (landscape ? 24 : 28) + barGap + barPad
+        dragTarget = nil
+        contentOffset = 0
         barBottoms.forEach { $0.constant = -barGap }
         barTops.forEach { $0.constant = barPad }
         // Max: the key area can be made shorter or taller.
