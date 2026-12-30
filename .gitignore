@@ -193,3 +193,6 @@ packages.backup
 *.editorconfig
 /SMSC.Repository.EqpStationConfig.EOTechnics/app.config
 /.vs
+
+# Local copy of the kbsim project (used by scripts/make-sound-tester.js)
+/kbsim-master/
