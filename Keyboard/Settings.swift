@@ -321,7 +321,7 @@ final class KBSettings {
         get { bool("adaptiveVariation", true) }
         set { d.set(newValue, forKey: "adaptiveVariation") }
     }
-    /// Max: fast typing gets quieter clicks and lighter vibration.
+    /// Max: fast typing gets quieter clicks (vibration is not changed).
     var adaptiveFast: Bool {
         get { bool("adaptiveFast", true) }
         set { d.set(newValue, forKey: "adaptiveFast") }

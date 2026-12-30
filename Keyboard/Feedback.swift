@@ -191,12 +191,12 @@ final class SwitchFeedback {
         }
         if nightQuiet, isNight(now) { loudness *= 0.4; strength *= 0.7 }
 
-        // Fast typing: quicker than ~0.18 s between keys gets softer, down to 60%.
+        // Fast typing: clicks quicker than ~0.18 s apart get quieter, down to 60%.
+        // Vibration stays at full strength: quick taps already feel weaker to the finger.
         if fastSoften, gap < 0.18 {
             let t = Float(max(gap, 0.06) - 0.06) / 0.12          // 0 (very fast) … 1
             let soft = 0.6 + 0.4 * t
             loudness *= soft
-            strength *= CGFloat(soft)
         }
 
         // Variation: no two presses are exactly the same.

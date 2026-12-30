@@ -385,8 +385,8 @@ struct TacTileView: View {
             }
 
             Section(header: MaxHeader(title: "Adaptive"),
-                    footer: Text("When you type fast, clicks get a little quieter and the vibration lighter.")) {
-                Toggle("Soften When Typing Fast", isOn: store.binding(\.adaptiveFast))
+                    footer: Text("When you type fast, clicks get a little quieter. Vibration stays at full strength.")) {
+                Toggle("Quieter When Typing Fast", isOn: store.binding(\.adaptiveFast))
             }
             .disabled(!isMax)
 

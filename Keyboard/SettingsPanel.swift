@@ -540,7 +540,7 @@ final class SettingsPanel: UIView {
             self?.settings.adaptiveNight = $0
             self?.onFeedbackChanged?()
         }))
-        add(row("Soften when typing fast", toggle(settings.adaptiveFast, enabled: isMax) { [weak self] in
+        add(row("Quieter when typing fast", toggle(settings.adaptiveFast, enabled: isMax) { [weak self] in
             self?.settings.adaptiveFast = $0
             self?.onFeedbackChanged?()
         }, badge: true, dimmed: !isMax))

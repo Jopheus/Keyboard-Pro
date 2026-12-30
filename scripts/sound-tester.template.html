@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keyboard Pro sound tester</title>
+<style>
+:root { color-scheme: light dark; --bg:#f2f2f7; --card:#fff; --text:#000; --dim:#66666b; --line:#d1d1d6;
+  --tint:#0066cc; --on:#fff; --board:#d1d3d9; --key:#fff; --fn:#abb0ba; }
+@media (prefers-color-scheme: dark) { :root { --bg:#000; --card:#1c1c1e; --text:#fff; --dim:#a1a1a8; --line:#38383a;
+  --tint:#0a6fdc; --board:#2b2b2d; --key:#6b6b6e; --fn:#464649; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif; }
+main { max-width:760px; margin:0 auto; padding:24px 16px; }
+h1 { font-size:28px; margin:0 0 4px; }
+p { margin:0 0 16px; color:var(--dim); }
+button { font:inherit; color:inherit; border:0; cursor:pointer; }
+:focus-visible { outline:3px solid var(--tint); outline-offset:2px; }
+#packs { display:grid; grid-template-columns:repeat(auto-fill,minmax(165px,1fr)); gap:8px; }
+#packs button { background:var(--card); border-radius:10px; padding:10px 12px; text-align:left; }
+#packs small { display:block; color:var(--dim); font-size:12px; }
+#packs [aria-pressed=true], .seg [aria-pressed=true] { background:var(--tint); color:var(--on); }
+#packs [aria-pressed=true] small { color:var(--on); }
+.row { display:flex; flex-wrap:wrap; gap:10px 20px; align-items:center; margin:16px 0; }
+.seg { display:inline-flex; background:var(--card); border-radius:9px; padding:2px; }
+.seg button { background:none; border-radius:7px; padding:6px 12px; }
+.seg button:disabled { opacity:.4; cursor:default; }
+label { display:inline-flex; gap:8px; align-items:center; }
+input { accent-color:var(--tint); }
+#sample { background:var(--tint); color:var(--on); border-radius:9px; padding:8px 16px; }
+#typed { background:var(--card); border-radius:10px 10px 0 0; padding:12px; height:50px; overflow:hidden; white-space:pre; display:flex; justify-content:flex-end; }
+#typed span { margin-right:auto; }
+#board { background:var(--board); border-radius:0 0 10px 10px; padding:8px 4px; user-select:none; touch-action:none; }
+.keys { display:flex; justify-content:center; gap:6px; margin:8px 0; }
+.keys button { flex:0 1 9.2%; height:44px; padding:0; background:var(--key); border-radius:6px; }
+.keys .fn { background:var(--fn); flex-basis:18%; } .keys .space { flex-basis:55%; }
+.keys .down { background:var(--tint); color:var(--on); }
+</style>
+</head>
+<body>
+<main>
+<h1>Sound tester</h1>
+<p>Type on your PC keyboard, or click the keys below. Left and right arrows change the profile.</p>
+<div id="packs" role="group" aria-label="Sound profile"></div>
+<div class="row">
+  <div class="seg" id="source" role="group" aria-label="Version">
+    <button data-v="app">App version</button><button data-v="original">kbsim original</button>
+  </div>
+  <div class="seg" id="takes" role="group" aria-label="Letter sounds">
+    <button data-v="random">Random (app)</button><button data-v="row">By row (kbsim)</button>
+  </div>
+</div>
+<div class="row">
+  <button id="sample">Play sample</button>
+  <label>Volume <input id="volume" type="range" min="0" max="100" value="100"></label>
+  <label><input id="release" type="checkbox" checked> Key-up sound</label>
+  <label><input id="soften" type="checkbox"> Soften fast typing</label>
+</div>
+<div id="typed" aria-hidden="true"><span></span></div>
+<div id="board"></div>
+</main>
+<script>
+const PACKS = /*PACKS*/[];
+const $ = s => document.querySelector(s);
+const ctx = new AudioContext({ latencyHint: "interactive" });
+const state = { pack: 0, source: "app", takes: "random" };
+let clips = {}, generation = 0, lastPress = 0;
+
+function bytes(b64) { return Uint8Array.from(atob(b64), c => c.charCodeAt(0)); }
+async function decode(b64, source) {
+  const data = bytes(b64);
+  if (source === "original") return ctx.decodeAudioData(data.buffer);
+  const pcm = new Int16Array(data.buffer), buffer = ctx.createBuffer(1, pcm.length, 44100);
+  buffer.getChannelData(0).set(Float32Array.from(pcm, v => v / 32768));
+  return buffer;
+}
+async function load() {
+  const mine = ++generation, pack = PACKS[state.pack];
+  const has = s => Object.keys(pack[s]).length > 0;
+  const source = has(state.source) ? state.source : state.source === "app" ? "original" : "app";
+  document.querySelectorAll("#packs button").forEach((b, i) => b.setAttribute("aria-pressed", i === state.pack));
+  document.querySelectorAll("#source button").forEach(b => {
+    b.disabled = !has(b.dataset.v); b.setAttribute("aria-pressed", b.dataset.v === source); });
+  document.querySelectorAll("#takes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === state.takes));
+  const entries = await Promise.all(Object.entries(pack[source]).map(async ([n, d]) => [n, await decode(d, source)]));
+  if (mine === generation) clips = Object.fromEntries(entries);
+}
+function play(buffer, loudness) {
+  if (!buffer) return;
+  if (ctx.state !== "running") ctx.resume();      // browsers wait for the first key or click
+  const node = ctx.createBufferSource(), gain = ctx.createGain();
+  node.buffer = buffer;
+  // Same small loudness variation as SwitchFeedback.keyDown.
+  gain.gain.value = Math.min($("#volume").value / 100 * loudness * (0.92 + Math.random() * 0.16), 1);
+  node.connect(gain).connect(ctx.destination);
+  node.start();
+}
+function keyDown(kind, row) {
+  const now = performance.now() / 1000, gap = now - lastPress;
+  lastPress = now;
+  const loudness = $("#soften").checked && gap < 0.18 ? 0.6 + 0.4 * (Math.max(gap, 0.06) - 0.06) / 0.12 : 1;
+  const take = state.takes === "row" ? row : Math.floor(Math.random() * 5);
+  play(clips["press_" + kind] || clips["press_generic_" + take], loudness);
+}
+function keyUp(kind) {
+  if ($("#release").checked) play(clips["release_" + kind] || clips.release_generic, 1);
+}
+
+// Keys: id is KeyboardEvent.code. Rows are numbered like kbsim's (number row = 1).
+const ROWS = [["1234567890", 1], ["qwertyuiop", 2], ["asdfghjkl", 3], ["zxcvbnm", 4]];
+const KEYS = {};
+function kindOf(code) {
+  return { Space: "space", Enter: "enter", NumpadEnter: "enter", Backspace: "backspace" }[code] || "generic";
+}
+function rowOf(code) {
+  if (KEYS[code]) return KEYS[code].row;
+  if (/^(Escape|F\d+)$/.test(code)) return 0;
+  if (/^(Minus|Equal|Backquote)$/.test(code)) return 1;
+  if (/^(Bracket|Backslash)/.test(code)) return 2;
+  if (/^(Semicolon|Quote|CapsLock)$/.test(code)) return 3;
+  return 4;
+}
+function addKey(parent, label, code, row, cls = "", char = "") {
+  const b = document.createElement("button");
+  b.textContent = label; b.className = cls; b.tabIndex = -1;
+  KEYS[code] = { el: b, row, char };
+  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(code, char); };
+  b.onpointerup = b.onpointercancel = () => lift(code);
+  parent.append(b);
+}
+for (const [chars, row] of ROWS) {
+  const div = document.createElement("div"); div.className = "keys";
+  for (const c of chars) addKey(div, c, (row === 1 ? "Digit" : "Key") + c.toUpperCase(), row, "", c);
+  if (row === 4) addKey(div, "⌫", "Backspace", 1, "fn");
+  $("#board").append(div);
+}
+const bottom = document.createElement("div"); bottom.className = "keys";
+addKey(bottom, "space", "Space", 4, "space", " "); addKey(bottom, "return", "Enter", 3, "fn");
+$("#board").append(bottom);
+
+const held = new Set();
+let text = "";
+function press(code, char) {
+  if (held.has(code)) return;
+  held.add(code);
+  keyDown(kindOf(code), rowOf(code));
+  KEYS[code]?.el.classList.add("down");
+  text = code === "Backspace" ? text.slice(0, -1) : kindOf(code) === "enter" ? "" : (text + char).slice(-60);
+  $("#typed span").textContent = text;
+}
+function lift(code) {
+  if (!held.delete(code)) return;
+  keyUp(kindOf(code));
+  KEYS[code]?.el.classList.remove("down");
+}
+function choose(i) { state.pack = (i + PACKS.length) % PACKS.length; load(); }
+
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.key === "Tab" || /^F\d+$/.test(e.key)) return;
+  // A control reached with Tab keeps its own keys.
+  if (document.activeElement.matches("button, input") && /^(Space|Enter|Arrow.*)$/.test(e.code)) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === "ArrowLeft") return choose(state.pack - 1);
+  if (e.code === "ArrowRight") return choose(state.pack + 1);
+  press(e.code, e.key.length === 1 ? e.key : "");
+});
+addEventListener("keyup", e => lift(e.code));
+addEventListener("blur", () => [...held].forEach(lift));
+// After a mouse click, give the keyboard back to typing.
+addEventListener("pointerup", () => setTimeout(() => document.activeElement.blur()));
+
+PACKS.forEach((p, i) => {
+  const b = document.createElement("button"), small = document.createElement("small");
+  small.textContent = p.real + (p.preset ? ` · ${p.preset} preset` : "");
+  b.append(p.title, small);
+  b.onclick = () => choose(i);
+  $("#packs").append(b);
+});
+for (const id of ["source", "takes"]) {
+  $("#" + id).onclick = e => { if (e.target.dataset.v) { state[id] = e.target.dataset.v; load(); } };
+}
+let sampling = false;
+$("#sample").onclick = async () => {
+  if (sampling) return;
+  sampling = true;
+  await ctx.resume();
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  for (const c of "the quick brown fox") {
+    const code = c === " " ? "Space" : "Key" + c.toUpperCase();
+    press(code, c); await wait(70); lift(code); await wait(50 + Math.random() * 70);
+  }
+  for (const code of ["Backspace", "Enter"]) { press(code, ""); await wait(80); lift(code); await wait(200); }
+  sampling = false;
+};
+load();
+</script>
+</body>
+</html>

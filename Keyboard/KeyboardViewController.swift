@@ -94,9 +94,6 @@ final class KeyButton: UIControl {
     /// Whether letter keys show their long-press symbol in the corner.
     static var showHints = true
 
-    /// Colour of the corner hints: softer than the letter, but easy to read.
-    static let hintColor = UIColor.label.withAlphaComponent(0.78)
-
     /// Compact layout: keys sit close together, so their corners are only slightly rounded.
     static var compact = false
 
@@ -120,14 +117,14 @@ final class KeyButton: UIControl {
             let badge = UIImageView(image: UIImage(
                 systemName: "envelope.fill",
                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .medium)))
-            badge.tintColor = Self.hintColor
+            badge.tintColor = .tertiaryLabel
             badge.contentMode = .scaleAspectFit
             badge.isUserInteractionEnabled = false
             badge.translatesAutoresizingMaskIntoConstraints = false
             addSubview(badge)
             NSLayoutConstraint.activate([
                 badge.topAnchor.constraint(equalTo: topAnchor, constant: 3),
-                badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+                badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             ])
             emailBadge = badge
         }
@@ -179,25 +176,25 @@ final class KeyButton: UIControl {
         setIcon(icon)
 
         hintLabel.text = alternate
-        hintLabel.textColor = Self.hintColor
-        hintLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        hintLabel.textColor = .secondaryLabel
+        hintLabel.font = .systemFont(ofSize: 12, weight: .medium)
         hintLabel.isHidden = !Self.showHints
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hintLabel)
 
-        // The letter moves down a little to make room for the symbol above it.
-        let titleDrop: CGFloat = (alternate != nil && Self.showHints) ? 2 : 0
+        // "_" is drawn at the very bottom of its line, so lift it clear of the letter.
+        let hintTop: CGFloat = alternate == "_" ? -3 : 1
         NSLayoutConstraint.activate([
             titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: titleDrop),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 2),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
             iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             // The Paste icon is drawn 40% smaller than other key icons.
             iconView.heightAnchor.constraint(equalToConstant: kind == .paste ? 12 : 20),
-            hintLabel.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            hintLabel.topAnchor.constraint(equalTo: topAnchor, constant: hintTop),
+            hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
         ])
         NotificationCenter.default.addObserver(self, selector: #selector(styleDidChange),
                                                name: Self.styleChanged, object: nil)
