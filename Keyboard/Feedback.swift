@@ -119,6 +119,9 @@ final class SwitchFeedback {
     /// special one (space, enter, delete) use the generic key-up sound.
     private var releasePlayers: [KeySound: [AVAudioPlayer]] = [:]
     private var volume: Float = 1
+    /// Delete plays 15% quieter than the other keys in every recorded pack.
+    /// (The Apple pack uses iOS's own sounds, which have no volume control.)
+    private static let deleteLoudness: Float = 0.85
 
     private var hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle?
     private var hapticIntensity: CGFloat = 1
@@ -199,6 +202,8 @@ final class SwitchFeedback {
             loudness *= soft
         }
 
+        if key == .delete { loudness *= Self.deleteLoudness }
+
         // Variation: no two presses are exactly the same.
         if variation {
             loudness *= Float.random(in: 0.92...1.08)
@@ -237,6 +242,7 @@ final class SwitchFeedback {
         var rate: Float = 1
         if autoQuiet, secureField { return }
         if nightQuiet, isNight(ProcessInfo.processInfo.systemUptime) { loudness *= 0.4 }
+        if key == .delete { loudness *= Self.deleteLoudness }
         if variation {
             loudness *= Float.random(in: 0.92...1.08)
             rate = Float.random(in: 0.97...1.03)
@@ -298,12 +304,14 @@ final class SwitchFeedback {
             var press: [KeySound: [[AVAudioPlayer]]] = [:]
             var release: [KeySound: [AVAudioPlayer]] = [:]
             for key in KeySound.allCases {
-                let base = "\(pack)_press_\(key.fileKey)"
+                // Tofu's delete key uses its return sound instead of its own.
+                let fileKey = pack == "Tofu" && key == .delete ? KeySound.enter.fileKey : key.fileKey
+                let base = "\(pack)_press_\(fileKey)"
                 let takes = key == .generic
                     ? (0..<5).compactMap { take("\(base)_\($0)") }
                     : [take(base)].compactMap { $0 }
                 if !takes.isEmpty { press[key] = takes }
-                if let up = take("\(pack)_release_\(key.fileKey)") { release[key] = up }
+                if let up = take("\(pack)_release_\(fileKey)") { release[key] = up }
             }
             DispatchQueue.main.async {
                 // Skip if another pack was chosen while this one was loading.

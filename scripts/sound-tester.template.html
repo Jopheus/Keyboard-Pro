@@ -74,6 +74,7 @@ async function decode(b64, source) {
   buffer.getChannelData(0).set(Float32Array.from(pcm, v => v / 32768));
   return buffer;
 }
+let deleteLoudness = 1;
 async function load() {
   const mine = ++generation, pack = PACKS[state.pack];
   const has = s => Object.keys(pack[s]).length > 0;
@@ -83,7 +84,14 @@ async function load() {
     b.disabled = !has(b.dataset.v); b.setAttribute("aria-pressed", b.dataset.v === source); });
   document.querySelectorAll("#takes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === state.takes));
   const entries = await Promise.all(Object.entries(pack[source]).map(async ([n, d]) => [n, await decode(d, source)]));
-  if (mine === generation) clips = Object.fromEntries(entries);
+  if (mine !== generation) return;
+  clips = Object.fromEntries(entries);
+  // Same delete key rules as Feedback.swift: 15% quieter, and Tofu uses its return sound.
+  deleteLoudness = source === "app" ? 0.85 : 1;
+  if (source === "app" && pack.title === "Tofu") {
+    clips.press_backspace = clips.press_enter;
+    clips.release_backspace = clips.release_enter;
+  }
 }
 function play(buffer, loudness) {
   if (!buffer) return;
@@ -100,10 +108,13 @@ function keyDown(kind, row) {
   lastPress = now;
   const loudness = $("#soften").checked && gap < 0.18 ? 0.6 + 0.4 * (Math.max(gap, 0.06) - 0.06) / 0.12 : 1;
   const take = state.takes === "row" ? row : Math.floor(Math.random() * 5);
-  play(clips["press_" + kind] || clips["press_generic_" + take], loudness);
+  play(clips["press_" + kind] || clips["press_generic_" + take],
+       kind === "backspace" ? loudness * deleteLoudness : loudness);
 }
 function keyUp(kind) {
-  if ($("#release").checked) play(clips["release_" + kind] || clips.release_generic, 1);
+  if ($("#release").checked) {
+    play(clips["release_" + kind] || clips.release_generic, kind === "backspace" ? deleteLoudness : 1);
+  }
 }
 
 // Keys: id is KeyboardEvent.code. Rows are numbered like kbsim's (number row = 1).
