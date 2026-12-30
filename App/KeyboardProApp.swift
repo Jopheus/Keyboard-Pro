@@ -49,6 +49,10 @@ struct ContentView: View {
                         MenuRow(icon: "textformat.size", color: .blue, title: "Appearance",
                                 value: store.themeName)
                     }
+                    NavigationLink(destination: LanguagesView()) {
+                        MenuRow(icon: "globe", color: .green, title: "Languages",
+                                value: store.languagesSummary)
+                    }
                     NavigationLink(destination: TypingView()) {
                         MenuRow(icon: "keyboard", color: .gray, title: "Typing")
                     }

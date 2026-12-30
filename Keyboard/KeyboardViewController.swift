@@ -66,7 +66,7 @@ enum KeyGlass {
 // MARK: - Key view
 
 final class KeyButton: UIControl {
-    enum Kind { case char, shift, delete, page, globe, space, ret, paste }
+    enum Kind { case char, shift, delete, page, globe, language, space, ret, paste }
 
     let kind: Kind
     let base: String            // lowercase letter / symbol
@@ -223,6 +223,7 @@ final class KeyButton: UIControl {
             case .shift:  return "Shift"
             case .delete: return "Delete"
             case .globe:  return "Next keyboard"
+            case .language: return "Next language"
             case .space:  return "Space"
             case .ret:    return (titleLabel.text?.isEmpty == false) ? titleLabel.text : "Return"
             case .paste:  return "Paste"
@@ -623,16 +624,23 @@ final class KeyboardSurface: UIView {
 final class KeyboardViewController: UIInputViewController {
 
     private let settings = KBSettings.shared
-    private let engine = SuggestionEngine()
+    /// The language being typed. Change it with switchLanguage(to:).
+    private var pack = LanguagePack.current(KBSettings.shared)
+    private lazy var engine = SuggestionEngine(pack: pack)
+    /// Converts Pinyin; nil for languages that type letters directly.
+    private var pinyin: PinyinEngine?
+    /// When this keyboard last changed the unfinished (underlined) text.
+    private var lastCompositionEdit = Date.distantPast
+    private let candidateBar = UIStackView()
+    private let candidateLine = CandidateList(horizontal: true)
+    private let candidateGrid = CandidateList(horizontal: false)
+    private let candidateExpand = UIButton(type: .system)
+    /// Views on the letter and symbol pages that handle their own touches.
+    private var keyPageViews: [UIView] { [suggestionBar, candidateBar, searchBar, sidePanel] }
     private let feedback = SwitchFeedback.shared
 
     private let numberRow = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
 
-    private let letterRows = [
-        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
-        ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
-        ["z", "x", "c", "v", "b", "n", "m"],
-    ]
     private let symbolRows = [
         ["@", "#", "$", "_", "&", "-", "+", "(", ")", "/"],
         ["*", "\"", "'", ":", ";", "!", "?", ",", "."],
@@ -646,21 +654,6 @@ final class KeyboardViewController: UIInputViewController {
 
     // Emoji shown on the emoji page: recently used, then EmojiData.swift.
     private var emojiGroups: [EmojiGroup] = []
-
-    /// Accented letters offered after the symbol when a letter is held.
-    private let accents: [String: [String]] = [
-        "a": ["à", "á", "â", "ä", "æ", "ã", "å", "ā"],
-        "c": ["ç", "ć", "č"],
-        "e": ["è", "é", "ê", "ë", "ē", "ė", "ę"],
-        "i": ["î", "ï", "í", "ī", "į", "ì"],
-        "l": ["ł"],
-        "n": ["ñ", "ń"],
-        "o": ["ô", "ö", "ò", "ó", "œ", "ø", "ō", "õ"],
-        "s": ["ß", "ś", "š"],
-        "u": ["û", "ü", "ù", "ú", "ū"],
-        "y": ["ÿ"],
-        "z": ["ž", "ź", "ż"],
-    ]
 
     private enum Page { case letters, symbols, more, emoji, settings }
     private enum Shift { case off, on, locked }
@@ -819,7 +812,9 @@ final class KeyboardViewController: UIInputViewController {
         setUpSidePanel()
         setUpHeightDrag()
 
+        loadLanguage()
         setUpSuggestionBar()
+        setUpCandidates()
         applyTheme()
         feedback.reload(settings)
 
@@ -850,9 +845,10 @@ final class KeyboardViewController: UIInputViewController {
         manualShift = false
         loadLexicon()                           // picks up new text replacements
         let changedInApp = applyChangesFromApp()
+        let changedLanguage = reloadLanguage()      // turned on or off in the app
         settings.keyboardOpened = true              // ticks the app's setup steps
         settings.keyboardFullAccess = hasFullAccess
-        if changedInApp || wasSearching || builtPage != page || builtWithGlobe != needsInputModeSwitchKey
+        if changedInApp || changedLanguage || wasSearching || builtPage != page || builtWithGlobe != needsInputModeSwitchKey
             || builtFieldKind != fieldKind {
             buildKeyboard()
         }
@@ -880,6 +876,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         cancelTouches()
+        dropComposition()
         engine.save()
     }
 
@@ -889,6 +886,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
+        // The cursor or text changed without a key press (a tap in the text, a
+        // sent message): the unfinished Pinyin no longer belongs here.
+        if composing, Date().timeIntervalSince(lastCompositionEdit) > 0.8 { dropComposition() }
         feedback.secureField = proxy.isSecureTextEntry ?? false
         // Moving to a web or email field changes the keys beside the space bar.
         if fieldKind != builtFieldKind, page == .letters || page == .symbols || page == .more {
@@ -1014,13 +1014,14 @@ final class KeyboardViewController: UIInputViewController {
     private func buildKeyboard() {
         cancelTouches()
         hideEmailPanel(refresh: false)
+        expandCandidates(false)
         builtPage = page
         builtWithGlobe = needsInputModeSwitchKey
 
         let showsKeys = (page != .emoji && page != .settings)
         let searching = (emojiQuery != nil)
         rowsStack.isHidden = !showsKeys
-        suggestionBar.isHidden = !showsKeys || searching
+        suggestionBar.isHidden = !showsKeys || searching || composing
         searchBar.isHidden = !showsKeys || !searching
         emojiPanel?.isHidden = (page != .emoji)
         settingsPanel?.isHidden = (page != .settings)
@@ -1048,7 +1049,7 @@ final class KeyboardViewController: UIInputViewController {
             surface.passthroughs = [panel]
             return
         }
-        surface.passthroughs = [suggestionBar, searchBar, sidePanel]
+        surface.passthroughs = keyPageViews
         refreshActionSlot()
 
         rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -1065,8 +1066,10 @@ final class KeyboardViewController: UIInputViewController {
         switch page {
         case .symbols: rows = symbolRows
         case .more:    rows = moreRows
-        default:       rows = letterRows
+        default:       rows = pack.rows
         }
+        // 10 keys fill the width; languages with more letters get narrower keys.
+        let unit = 1 / CGFloat(max(10, rows[0].count, rows[1].count))
 
         // Bottom row gets tighter when iOS asks for a globe key (Home button iPhones).
         let globe = needsInputModeSwitchKey
@@ -1078,7 +1081,7 @@ final class KeyboardViewController: UIInputViewController {
             if text == KBSettings.pasteAction {
                 key = KeyButton(kind: .paste, icon: "doc.on.clipboard", function: true)
             } else {
-                key = KeyButton(kind: .char, title: text, output: text,
+                key = KeyButton(kind: .char, title: shown(text), output: text,
                                 alternate: choices.first, function: true)
                 key.choices = choices
             }
@@ -1110,7 +1113,7 @@ final class KeyboardViewController: UIInputViewController {
         let showNumbers = settings.showNumberRow || page != .letters
         for chars in showNumbers ? [numberRow, rows[0], rows[1]] : [rows[0], rows[1]] {
             let keys = chars.map { makeCharKey($0) }
-            keys.forEach { width($0, 0.1) }
+            keys.forEach { width($0, chars == numberRow ? 0.1 : unit) }
             addRow(keys, fill: false)
         }
 
@@ -1127,12 +1130,13 @@ final class KeyboardViewController: UIInputViewController {
         }
         let del = KeyButton(kind: .delete, icon: "delete.left", function: true)
         let middle = rows[2].map { makeCharKey($0) }
-        middle.forEach { width($0, 0.1) }
+        middle.forEach { width($0, unit) }
+        let side = (0.96 - unit * CGFloat(middle.count)) / 2    // 0.13 with seven letters
         // Like Apple's keyboard: shift and delete are about 1.3 letter keys wide and
         // sit at the edges, with a slightly wider gap before the letters. The two
         // gaps make the row exactly as wide as the rows above.
-        width(left, 0.13)
-        width(del, 0.13)
+        width(left, side)
+        width(del, side)
         func gap() -> UIView {
             let spacer = UIView()
             spacer.isUserInteractionEnabled = false
@@ -1170,6 +1174,15 @@ final class KeyboardViewController: UIInputViewController {
             bottom.append(globeKey)
         }
 
+        let languages = LanguagePack.enabled(settings)
+        if languages.count > 1 {
+            let language = KeyButton(kind: .language, title: pack.shortName, output: pack.id,
+                                     function: true)
+            register(language)
+            width(language, small)
+            bottom.append(language)
+        }
+
         if leftShown {
             let leftKey = shortcutKey(leftText)
             leftKey.holdsEmails = true
@@ -1177,7 +1190,7 @@ final class KeyboardViewController: UIInputViewController {
             bottom.append(leftKey)
         }
 
-        let space = KeyButton(kind: .space, title: "space")
+        let space = KeyButton(kind: .space, title: languages.count > 1 ? pack.name : "space")
         register(space)
         bottom.append(space)
 
@@ -1218,8 +1231,8 @@ final class KeyboardViewController: UIInputViewController {
         let isLetter = (page == .letters) && (s.first?.isLetter == true)
         // Without the number row, the top letters give their number first.
         let digit = isLetter ? topRowDigit(s) : nil
-        let key = KeyButton(kind: .char, title: s, output: s,
-                            alternate: digit ?? (isLetter ? settings.effectiveSymbols[s] : nil))
+        let key = KeyButton(kind: .char, title: shown(s), output: s,
+                            alternate: digit ?? (isLetter ? settings.effectiveSymbols[s].map(shown) : nil))
         register(key)
         if isLetter { letterKeys.append(key) }
         return key
@@ -1514,7 +1527,8 @@ final class KeyboardViewController: UIInputViewController {
         let x = touch.location(in: view).x
 
         switch key.kind {
-        case .char where key === pendingKey && longPressFired && !picker.isHidden:
+        case .char where key === pendingKey && longPressFired && !picker.isHidden,
+             .language where key === pendingKey && longPressFired && !picker.isHidden:
             picker.select(atX: x - picker.frame.minX)
         case .space where emojiQuery == nil:
             if !cursorMode, abs(x - touchStartX) > 14 { enterCursorMode(at: x) }
@@ -1534,6 +1548,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func enterCursorMode(at x: CGFloat) {
         guard !cursorMode else { return }
+        commitLetters()
         cursorMode = true
         cursorAnchorX = x
         pendingKey = nil                        // the space is not typed
@@ -1567,8 +1582,25 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: Delete
 
+    private func deleteOne() {
+        guard composing, let pinyin = pinyin else {
+            proxy.deleteBackward()
+            return
+        }
+        pinyin.deleteLast()
+        if pinyin.letters.isEmpty {
+            finishComposition(with: pinyin.marked)      // any words already picked stay
+        } else {
+            updateComposition()
+        }
+    }
+
     /// Deletes back to the start of the previous word (and the spaces after it).
     private func deleteWord() {
+        if composing {
+            finishComposition(with: "")
+            return
+        }
         let before = proxy.documentContextBeforeInput ?? ""
         var chars = Array(before)
         var count = 0
@@ -1595,7 +1627,7 @@ final class KeyboardViewController: UIInputViewController {
         case .char, .space:
             pendingKey = key
             longPressFired = false
-            if key.kind == .char { showPopup(key.output, over: key) }
+            if key.kind == .char { showPopup(shown(key.output), over: key) }
             let choices = longPressChoices(for: key)
             if key.holdsEmails, key.kind == .char, settings.emailMemoryOn {
                 // Holding the key left of space opens the saved emails (nothing is typed).
@@ -1627,6 +1659,19 @@ final class KeyboardViewController: UIInputViewController {
                 RunLoop.main.add(timer, forMode: .common)
                 spaceHoldTimer = timer
             }
+        case .language:
+            // Tap = next language; hold = choose from the list.
+            pendingKey = key
+            longPressFired = false
+            let names = nextLanguages.map(pickerName)
+            let timer = Timer(timeInterval: settings.longPressMs / 1000, repeats: false) { [weak self, weak key] _ in
+                guard let self = self, let key = key, key === self.pendingKey else { return }
+                self.longPressFired = true
+                Haptics.play(self.settings.longHaptic)
+                self.showPicker(names, over: key)
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            longPressTimer = timer
         case .shift:
             // Holding shift for the long-press time turns on caps lock.
             shiftHoldTimer?.invalidate()
@@ -1649,8 +1694,8 @@ final class KeyboardViewController: UIInputViewController {
                 updateSearchResults()
                 return
             }
-            if undoCorrection() { return }      // delete right after auto-correct = undo it
-            proxy.deleteBackward()
+            if !composing, undoCorrection() { return }  // delete right after auto-correct = undo it
+            deleteOne()
             deleteTimer?.invalidate()
             // Letters at first; after about a second, whole words.
             var ticks = 0
@@ -1659,7 +1704,7 @@ final class KeyboardViewController: UIInputViewController {
                 guard let self = self else { return }
                 ticks += 1
                 if ticks < 12 {
-                    self.proxy.deleteBackward()
+                    self.deleteOne()
                 } else if ticks % 3 == 0 {
                     self.deleteWord()
                 }
@@ -1680,7 +1725,7 @@ final class KeyboardViewController: UIInputViewController {
         default:      feedback.keyUp()
         }
         switch key.kind {
-        case .char, .space:
+        case .char, .space, .language:
             if key === pendingKey { commitPending() }   // otherwise already typed
             if key.kind == .space { exitCursorMode() }
         case .delete:
@@ -1690,6 +1735,10 @@ final class KeyboardViewController: UIInputViewController {
         case .ret:
             if emojiQuery != nil {              // return closes emoji search
                 endEmojiSearch()
+                return
+            }
+            if composing {                      // return types the letters as they are
+                commitLetters()
                 return
             }
             rememberEmail()
@@ -1725,6 +1774,7 @@ final class KeyboardViewController: UIInputViewController {
             flashMessage("Nothing copied")
             return
         }
+        commitBest()
         proxy.insertText(text)
         lastCorrection = nil
         manualShift = false
@@ -1771,6 +1821,13 @@ final class KeyboardViewController: UIInputViewController {
         longPressTimer = nil
         hidePopup()
 
+        if key.kind == .language {
+            let next = nextLanguages
+            let picked = wasLong ? next.first { pickerName($0) == picker.selectedText } : nil
+            hidePicker()
+            if let language = picked ?? next.first { switchLanguage(to: language) }
+            return
+        }
         if key.kind == .space {
             typeSpace()
         } else {
@@ -1814,7 +1871,9 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         if page == .symbols || page == .more { typedSymbol = true }
-        proxy.insertText(smartPunctuation(text))
+        if composePinyin(text) { return }
+        commitBest()
+        proxy.insertText(smartPunctuation(localized(text)))
         lastCorrection = nil
         manualShift = false
         if shift == .on {
@@ -1829,6 +1888,11 @@ final class KeyboardViewController: UIInputViewController {
         if emojiQuery != nil {
             emojiQuery?.append(" ")
             updateSearchResults()
+            return
+        }
+        if composing {                          // space picks the first candidate
+            commitBest()
+            lastSpaceTap = .distantPast
             return
         }
         rememberEmail()
@@ -1854,7 +1918,7 @@ final class KeyboardViewController: UIInputViewController {
         let context = wordContext()
         var finished = context.word
         lastCorrection = nil
-        if settings.autocorrectOn, plainText,
+        if pack.engine == .direct, settings.autocorrectOn, plainText,
            (proxy.autocorrectionType ?? .default) != .no,
            !rejectedCorrections.contains(context.word.lowercased()),
            let fix = engine.correction(for: context.word, custom: knownWords) {
@@ -1863,7 +1927,7 @@ final class KeyboardViewController: UIInputViewController {
             lastCorrection = (context.word, fix)
             finished = fix
         }
-        if settings.effectiveHistory, plainText, !finished.isEmpty {
+        if pack.engine == .direct, settings.effectiveHistory, plainText, !finished.isEmpty {
             engine.learn(finished, previous: context.previous)
         }
 
@@ -1872,7 +1936,7 @@ final class KeyboardViewController: UIInputViewController {
            before.hasSuffix(" "),
            let prev = before.dropLast().last, prev.isLetter || prev.isNumber {
             proxy.deleteBackward()
-            proxy.insertText(". ")
+            proxy.insertText(pack.punctuation?["."] ?? ". ")
             lastSpaceTap = .distantPast
         } else {
             proxy.insertText(" ")
@@ -1911,6 +1975,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         typedSymbol = false
+        commitBest()
         if target == "emoji", emojiQuery != nil {
             emojiQuery = nil                    // the emoji key ends a search
         }
@@ -1938,7 +2003,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private func updateAutoShift() {
         guard page == .letters, shift != .locked, !manualShift else { return }
-        let mode = proxy.autocapitalizationType ?? .sentences
+        let mode: UITextAutocapitalizationType = pack.autocapitalize == false
+            ? .none : (proxy.autocapitalizationType ?? .sentences)
         let before = proxy.documentContextBeforeInput ?? ""
         let want: Bool
         switch mode {
@@ -2075,11 +2141,13 @@ final class KeyboardViewController: UIInputViewController {
             let end = before.last { $0 != " " }
             guard end == nil || end?.isNewline == true || ".!?".contains(end!) else { return [] }
         }
-        return ["I", "The", "Thanks"]
+        return pack.starters ?? []
     }
 
     private func refreshSuggestions() {
         guard page != .emoji, page != .settings, emojiQuery == nil else { return }
+        refreshCandidates()
+        if composing { return }
         checkClipboard()
         var list: [Suggestion] = []
         if clipboardHasCode {
@@ -2114,13 +2182,14 @@ final class KeyboardViewController: UIInputViewController {
                 list.append(Suggestion(title: phrase, text: phrase, isAdd: false, isShortcut: true))
             }
             // Unknown word: offer to add it to the dictionary.
-            if context.word.count >= 2, context.word.allSatisfy({ $0.isLetter }),
+            if pack.engine == .direct, context.word.count >= 2, context.word.allSatisfy({ $0.isLetter }),
                fieldKind != 2, !token.contains("@"),
                !engine.isKnown(context.word, custom: custom) {
                 list.append(Suggestion(title: "+ " + context.word, text: context.word, isAdd: true))
             }
-            let words = engine.suggestions(prefix: context.word, previous: context.previous,
-                                           custom: custom, useHistory: settings.effectiveHistory)
+            let words = pack.engine != .direct ? []
+                : engine.suggestions(prefix: context.word, previous: context.previous,
+                                     custom: custom, useHistory: settings.effectiveHistory)
             for word in words where list.count < 3 {
                 list.append(Suggestion(title: word, text: word, isAdd: false))
             }
@@ -2355,10 +2424,10 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 1–0 for q–p when the number row is turned off, else nil.
     private func topRowDigit(_ letter: String) -> String? {
-        guard !settings.showNumberRow, let index = letterRows[0].firstIndex(of: letter) else {
+        guard !settings.showNumberRow, let index = pack.rows[0].firstIndex(of: letter) else {
             return nil
         }
-        return numberRow[index]
+        return index < numberRow.count ? numberRow[index] : nil
     }
 
     /// The symbol first, then accented letters (capitals when shift is on).
@@ -2369,10 +2438,10 @@ final class KeyboardViewController: UIInputViewController {
         var choices: [String] = []
         if let alt = key.alternate { choices.append(alt) }
         if topRowDigit(key.base) != nil, let symbol = settings.effectiveSymbols[key.base] {
-            choices.append(symbol)              // number first, then the usual symbol
+            choices.append(shown(symbol))       // number first, then the usual symbol
         }
         let capital = key.output != key.base
-        for letter in accents[key.base] ?? [] {
+        for letter in pack.accents?[key.base] ?? [] {
             let shown = capital ? letter.uppercased() : letter
             if shown.count == 1 { choices.append(shown) }
         }
@@ -2395,6 +2464,228 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func hidePicker() { picker.isHidden = true }
+
+    // MARK: Languages
+
+    /// Loads the word files and typing history of `pack`.
+    private func loadLanguage() {
+        engine.save()
+        engine = SuggestionEngine(pack: pack)
+        pinyin = pack.engine == .pinyin ? PinyinEngine(dictionary: pack.dictionaryURL) : nil
+        primaryLanguage = pack.id               // tells iOS which language is typed
+    }
+
+    /// Picks up a language that was turned on or off in the settings.
+    /// Returns true if the language being typed changed.
+    @discardableResult
+    private func reloadLanguage() -> Bool {
+        let wanted = LanguagePack.current(settings)
+        guard wanted.id != pack.id else { return false }
+        pack = wanted
+        loadLanguage()
+        return true
+    }
+
+    /// The other languages in the order the language key goes through them,
+    /// ending with the current one.
+    private var nextLanguages: [LanguagePack] {
+        let all = LanguagePack.enabled(settings)
+        let index = all.firstIndex { $0.id == pack.id } ?? 0
+        return Array(all[(index + 1)...] + all[...index])
+    }
+
+    /// Full names while they fit in the list above the key.
+    private func pickerName(_ language: LanguagePack) -> String {
+        LanguagePack.enabled(settings).count > 3 ? language.shortName : language.name
+    }
+
+    private func switchLanguage(to language: LanguagePack) {
+        guard language.id != pack.id else { return }
+        commitBest()
+        settings.currentLanguage = language.id
+        pack = language
+        loadLanguage()
+        lastCorrection = nil
+        manualShift = false
+        if shift == .on { shift = .off }
+        buildKeyboard()
+        updateAutoShift()
+        refreshSuggestions()
+    }
+
+    /// Plain text only: addresses, passwords and codes keep ordinary characters.
+    private var usesLocalPunctuation: Bool {
+        fieldKind == 0 && proxy.keyboardType != .asciiCapable && !(proxy.isSecureTextEntry ?? false)
+    }
+
+    /// What a key shows for a symbol in this language ("." -> "。").
+    private func shown(_ text: String) -> String {
+        guard usesLocalPunctuation, let local = pack.punctuation?[text], local.count == 1 else { return text }
+        return local
+    }
+
+    /// What a symbol types in this language. "3.14" and "it's" stay as they are.
+    private func localized(_ text: String) -> String {
+        guard usesLocalPunctuation, let local = pack.punctuation?[text],
+              let open = local.first, let close = local.last else { return text }
+        let before = proxy.documentContextBeforeInput ?? ""
+        if let last = before.last, last.isASCII {
+            if ".,:".contains(text), last.isNumber { return text }
+            if text == "'", last.isLetter { return text }
+        }
+        guard local.count == 2 else { return local }
+        let lastMark = before.last { $0 == open || $0 == close }
+        return String(lastMark == open ? close : open)
+    }
+
+    // MARK: Pinyin
+    //
+    // While typing Pinyin the letters are "marked" (underlined) text in the app.
+    // They become real text when a candidate is picked.
+
+    private var composing: Bool { pinyin?.isEmpty == false }
+
+    /// Search fields convert Pinyin too; addresses and passwords don't.
+    private var fieldTakesPinyin: Bool {
+        if proxy.isSecureTextEntry ?? false { return false }
+        switch proxy.keyboardType ?? .default {
+        case .URL, .emailAddress, .asciiCapable, .asciiCapableNumberPad: return false
+        default: return true
+        }
+    }
+
+    /// Adds a typed letter to the Pinyin. Returns false if `text` isn't Pinyin.
+    private func composePinyin(_ text: String) -> Bool {
+        guard let pinyin = pinyin, fieldTakesPinyin, text.utf8.count == 1,
+              let letter = text.lowercased().utf8.first else { return false }
+        let isLetter = (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(letter)
+        // A capital on its own is typed as it is ("A", "OK"); ' splits syllables.
+        let isPinyin = isLetter && (composing || text.utf8.first == letter)
+        guard isPinyin || (composing && text == "'") else { return false }
+        pinyin.append(letter)
+        lastCorrection = nil
+        manualShift = false
+        if shift == .on {
+            shift = .off
+            refreshCase()
+        }
+        updateComposition()
+        return true
+    }
+
+    private func updateComposition() {
+        setMarked(pinyin?.marked ?? "")
+        refreshSuggestions()
+    }
+
+    private func setMarked(_ text: String) {
+        lastCompositionEdit = Date()
+        let end = NSRange(location: (text as NSString).length, length: 0)
+        proxy.setMarkedText(text, selectedRange: end)
+    }
+
+    /// Replaces the underlined letters with finished text.
+    private func finishComposition(with text: String) {
+        pinyin?.clear()
+        setMarked(text)
+        proxy.unmarkText()
+        refreshSuggestions()
+    }
+
+    private func commitBest() {
+        if composing, let pinyin = pinyin { finishComposition(with: pinyin.best) }
+    }
+
+    private func commitLetters() {
+        if composing, let pinyin = pinyin { finishComposition(with: pinyin.marked) }
+    }
+
+    /// Forgets the unfinished Pinyin; its letters stay in the text.
+    private func dropComposition() {
+        guard composing else { return }
+        pinyin?.clear()
+        proxy.unmarkText()
+        refreshCandidates()
+    }
+
+    private func pickCandidate(_ index: Int) {
+        guard composing, let pinyin = pinyin else { return }
+        cancelTouches()
+        feedback.keyDown()
+        if let done = pinyin.choose(index) {
+            finishComposition(with: done)
+        } else {
+            updateComposition()                 // more letters left to convert
+        }
+    }
+
+    // MARK: Candidates
+
+    /// The candidate line takes the place of the suggestions; its arrow opens
+    /// all candidates over the keys.
+    private func setUpCandidates() {
+        candidateExpand.tintColor = .secondaryLabel
+        candidateExpand.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            self.cancelTouches()
+            self.expandCandidates(self.candidateGrid.isHidden)
+        }, for: .touchUpInside)
+        candidateExpand.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        candidateBar.addArrangedSubview(candidateLine)
+        candidateBar.addArrangedSubview(candidateExpand)
+        candidateBar.isHidden = true
+        candidateBar.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(candidateBar)
+
+        candidateGrid.isHidden = true
+        candidateGrid.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(candidateGrid)
+        NSLayoutConstraint.activate([
+            candidateBar.leadingAnchor.constraint(equalTo: suggestionBar.leadingAnchor),
+            candidateBar.trailingAnchor.constraint(equalTo: suggestionBar.trailingAnchor),
+            candidateBar.topAnchor.constraint(equalTo: suggestionBar.topAnchor),
+            candidateBar.bottomAnchor.constraint(equalTo: suggestionBar.bottomAnchor),
+            candidateGrid.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 3),
+            candidateGrid.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -3),
+            candidateGrid.topAnchor.constraint(equalTo: rowsStack.topAnchor),
+            candidateGrid.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+        ])
+        for list in [candidateLine, candidateGrid] {
+            list.onPick = { [weak self] index in self?.pickCandidate(index) }
+        }
+        updateExpandIcon()
+    }
+
+    private func refreshCandidates() {
+        let on = composing
+        if !on { expandCandidates(false) }
+        if candidateBar.isHidden == on {
+            candidateBar.isHidden = !on
+            suggestionBar.isHidden = on
+        }
+        let items = pinyin?.candidates.map { $0.text } ?? []
+        candidateLine.items = items
+        if !candidateGrid.isHidden { candidateGrid.items = items }
+    }
+
+    private func expandCandidates(_ on: Bool) {
+        guard candidateGrid.isHidden == on else { return }
+        if on { candidateGrid.items = candidateLine.items }
+        candidateGrid.isHidden = !on
+        rowsStack.isHidden = on
+        sidePanel.alpha = on ? 0 : 1
+        refreshDragHandle(showsKeys: !on)
+        surface.passthroughs = on ? [candidateBar, candidateGrid] : keyPageViews
+        updateExpandIcon()
+    }
+
+    private func updateExpandIcon() {
+        let expanded = !candidateGrid.isHidden
+        candidateExpand.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
+                                         withConfiguration: UIImage.SymbolConfiguration(pointSize: 14)),
+                                 for: .normal)
+        candidateExpand.accessibilityLabel = expanded ? "Show keys" : "Show all candidates"
+    }
 
     // MARK: Emoji search
 
@@ -2726,6 +3017,7 @@ final class KeyboardViewController: UIInputViewController {
     private func closeSettings() {
         pickingKeySide = nil
         page = .letters
+        reloadLanguage()
         applyMetrics(landscape: isLandscape ?? false)
         buildKeyboard()
         updateAutoShift()
@@ -2794,6 +3086,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func showEmailPanel() {
         cancelTouches()
+        commitBest()
         let panel = emailPanel ?? makeEmailPanel()
         panel.reload()
         panel.isHidden = false
@@ -2809,7 +3102,7 @@ final class KeyboardViewController: UIInputViewController {
         rowsStack.isHidden = false
         suggestionBar.isHidden = false
         refreshDragHandle(showsKeys: true)
-        surface.passthroughs = [suggestionBar, searchBar, sidePanel]
+        surface.passthroughs = keyPageViews
         if refresh { refreshSuggestions() }
     }
 

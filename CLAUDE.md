@@ -26,7 +26,12 @@ Android keyboard — long-press any letter to type a symbol — plus "Tac Tile" 
 - `Keyboard/KeyboardViewController.swift`: main keyboard UI and input logic (large file)
 - `Keyboard/Settings.swift`: settings model/storage. `Keyboard/SettingsPanel.swift`: in-keyboard settings UI
 - `Keyboard/Feedback.swift`: sound and haptic engine ("Tac Tile")
-- `Keyboard/Suggestions.swift`: autocomplete/suggestions. `Keyboard/EmojiData.swift`, `EmojiNames.swift`: emoji
+- `Keyboard/LanguagePack.swift`: languages. English is built in; others are `Keyboard/Languages/<id>.language.json`
+  plus a word file built by `scripts/make_languages.py` (sources and licences: `ThirdParty/languages-LICENSE.md`).
+  A language that types letters directly needs only those two files. All packs are bundled; downloading comes later.
+- `Keyboard/PinyinEngine.swift` + `CandidateList.swift`: Simplified Chinese. The Actions build runs
+  `scripts/check-pinyin` against the real dictionary. `Keyboard/Dictionary.swift`: binary search in memory-mapped word files.
+- `Keyboard/Suggestions.swift`: autocomplete/suggestions, one typing history per language. `Keyboard/EmojiData.swift`, `EmojiNames.swift`: emoji
 - `Keyboard/Sounds/<Profile>/<Profile>_press_{generic_0-4,space,enter,backspace}.caf`: switch sounds
 - `App/KeyboardProApp.swift`: host app home screen (Set Up Keyboard row, settings menu, test field)
 - `App/SetupView.swift`: setup guide in iOS Settings style (header, "In Settings" and

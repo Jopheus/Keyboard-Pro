@@ -16,6 +16,12 @@ jobs:
           if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
           xcodebuild -version
 
+      - name: Check Pinyin conversion
+        run: |
+          swiftc -O Keyboard/Dictionary.swift Keyboard/PinyinEngine.swift \
+            scripts/check-pinyin/main.swift -o check-pinyin
+          ./check-pinyin Keyboard/Languages/zh-Hans.dict.txt
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

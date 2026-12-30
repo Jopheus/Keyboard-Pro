@@ -1,0 +1,15 @@
+{
+  "id": "ms",
+  "name": "Bahasa Melayu",
+  "englishName": "Malay",
+  "shortName": "MS",
+  "engine": "direct",
+  "rows": [
+    ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+    ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+    ["z", "x", "c", "v", "b", "n", "m"]
+  ],
+  "accents": { "e": ["é", "ê"] },
+  "starters": ["Saya", "Terima", "Selamat"],
+  "dictionary": "ms.dict"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "zh-Hans",
+  "name": "简体中文",
+  "englishName": "Chinese, Simplified",
+  "shortName": "中",
+  "engine": "pinyin",
+  "rows": [
+    ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+    ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+    ["z", "x", "c", "v", "b", "n", "m"]
+  ],
+  "punctuation": {
+    ",": "，", ".": "。", "?": "？", "!": "！", ":": "：", ";": "；",
+    "(": "（", ")": "）", "<": "《", ">": "》", "\\": "、",
+    "\"": "“”", "'": "‘’"
+  },
+  "autocapitalize": false,
+  "dictionary": "zh-Hans.dict"
+}

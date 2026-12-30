@@ -20,6 +20,11 @@ targets:
       # settings model, the Tac Tile engine and the key sounds (for previews).
       - Keyboard/Settings.swift
       - Keyboard/Feedback.swift
+      # The Languages screen lists the packs; the word files stay in the keyboard.
+      - Keyboard/LanguagePack.swift
+      - path: Keyboard/Languages
+        includes: ["*.json"]
+        buildPhase: resources
       - path: Keyboard/Sounds
         buildPhase: resources
     scheme: {}

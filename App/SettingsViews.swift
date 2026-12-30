@@ -53,6 +53,9 @@ final class SettingsStore: ObservableObject {
     func keyName(_ index: Int) -> String {
         s.shortcutShown(index) ? KBSettings.displayName(s.shortcutKey(index)) : "–"
     }
+    var languagesSummary: String {
+        LanguagePack.enabled(s).map { $0.shortName }.joined(separator: "  ")
+    }
     var actionKeysSummary: String {
         (0...2).map(keyName).joined(separator: "  ")
     }
@@ -61,6 +64,42 @@ final class SettingsStore: ObservableObject {
         let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = info?["CFBundleVersion"] as? String ?? "1"
         return "Keyboard Pro \(version) (\(build))"
+    }
+}
+
+// MARK: - Languages
+
+struct LanguagesView: View {
+    @EnvironmentObject var store: SettingsStore
+
+    var body: some View {
+        Form {
+            Section(footer: Text("With more than one language on, a language key appears beside the emoji key. Tap it for the next language, or hold it to choose.")) {
+                ForEach(LanguagePack.all, id: \.id) { pack in
+                    Toggle(isOn: Binding(
+                        get: { LanguagePack.enabled(store.s).contains { $0.id == pack.id } },
+                        set: { on in store.update { $0.setLanguage(pack.id, enabled: on) } })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(pack.name)
+                            if pack.name != pack.englishName {
+                                Text(pack.englishName).font(.footnote).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    .disabled(pack.id == LanguagePack.english.id)
+                }
+            }
+
+            // The word lists' licences ask for this credit.
+            Section(header: Text("Word Lists"),
+                    footer: Text("Chinese: Android Pinyin IME via rime-pinyin-simp, Apache License 2.0. Malay: FrequencyWords by Hermit Dave, from OpenSubtitles, CC BY-SA 4.0. Both were filtered and reformatted.")) {
+                Link("Chinese Word List", destination: URL(string: "https://github.com/rime/rime-pinyin-simp")!)
+                Link("Malay Word List", destination: URL(string: "https://github.com/hermitdave/FrequencyWords")!)
+                Link("Apache License 2.0", destination: URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!)
+                Link("CC BY-SA 4.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/4.0/")!)
+            }
+        }
+        .navigationTitle("Languages")
     }
 }
 

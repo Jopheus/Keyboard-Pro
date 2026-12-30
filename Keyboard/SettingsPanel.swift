@@ -33,14 +33,14 @@ final class SettingsPanel: UIView {
     enum Start { case main, spaceKeys }
 
     private enum Screen {
-        case main, appearance, typing, tacTile
+        case main, languages, appearance, typing, tacTile
         case words, remap, pick(String), spaceKeys, spaceKey(Int)
 
         /// How deep in the menus this page is. Moving to a smaller number is "back".
         var depth: Int {
             switch self {
             case .main:                                       return 0
-            case .appearance, .typing, .tacTile, .spaceKeys: return 1
+            case .languages, .appearance, .typing, .tacTile, .spaceKeys: return 1
             case .words, .remap, .spaceKey:                   return 2
             case .pick:                                       return 3
             }
@@ -49,6 +49,7 @@ final class SettingsPanel: UIView {
         var key: String {
             switch self {
             case .main:              return "main"
+            case .languages:         return "languages"
             case .appearance:        return "appearance"
             case .typing:            return "typing"
             case .tacTile:           return "tacTile"
@@ -200,6 +201,7 @@ final class SettingsPanel: UIView {
 
         switch screen {
         case .main:               renderMain()
+        case .languages:          renderLanguages()
         case .appearance:         renderAppearance()
         case .typing:             renderTyping()
         case .tacTile:            renderTacTile()
@@ -290,6 +292,10 @@ final class SettingsPanel: UIView {
 
         let theme = KBSettings.themeNames[min(max(settings.theme, 0), KBSettings.themeNames.count - 1)]
         add(menuRow("paintbrush", "Appearance", value: theme) { [weak self] in self?.show(.appearance) })
+        add(menuRow("globe", "Languages",
+                    value: LanguagePack.enabled(settings).map { $0.shortName }.joined(separator: "  ")) { [weak self] in
+            self?.show(.languages)
+        })
         add(menuRow("keyboard", "Typing", value: "") { [weak self] in self?.show(.typing) })
         let feel = TacPreset.current(settings)?.title
             ?? SoundPack.named(settings.effectiveFeel.pack).title
@@ -320,6 +326,21 @@ final class SettingsPanel: UIView {
         let about = note("Keyboard Pro \(version) (\(build))")
         about.textAlignment = .center
         add(about)
+    }
+
+    // MARK: Languages
+
+    private func renderLanguages() {
+        setHeader("Languages", button: "Back") { [weak self] in self?.show(.main) }
+        for pack in LanguagePack.all {
+            let isEnglish = pack.id == LanguagePack.english.id
+            let isOn = isEnglish || settings.enabledLanguages.contains(pack.id)
+            add(row(pack.name, toggle(isOn, enabled: !isEnglish) { [weak self] in
+                self?.settings.setLanguage(pack.id, enabled: $0)
+            }))
+        }
+        add(note("With more than one language on, a language key appears beside the emoji key. "
+                 + "Tap it for the next language, or hold it to choose."))
     }
 
     // MARK: Appearance

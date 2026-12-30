@@ -81,6 +81,7 @@ final class KBSettings {
         "oneHanded", "smartPunctuationOn", "showNumberRow", "soundVolume", "emojiSuggestionsOn",
         "calculatorOn", "emailMemoryOn", "emailData", "adaptiveVariation", "adaptiveFast",
         "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys", "iosSymbolLayout", "recentEmoji", "myCombos", "customWords", "maxUnlocked", "wechatRemoved",
+        "enabledLanguages", "currentLanguage",
     ]
 
     /// Settings saved before the shared store existed lived in this side's
@@ -144,6 +145,22 @@ final class KBSettings {
         d.object(forKey: key) as? Int ?? fallback
     }
 
+    // MARK: Languages (see LanguagePack)
+
+    /// Ids of the languages turned on besides English, which is always on.
+    var enabledLanguages: [String] {
+        get { d.stringArray(forKey: "enabledLanguages") ?? [] }
+        set { d.set(newValue, forKey: "enabledLanguages") }
+    }
+    func setLanguage(_ id: String, enabled: Bool) {
+        enabledLanguages = enabledLanguages.filter { $0 != id } + (enabled ? [id] : [])
+    }
+    /// The language last used on the keyboard.
+    var currentLanguage: String {
+        get { d.string(forKey: "currentLanguage") ?? "en" }
+        set { d.set(newValue, forKey: "currentLanguage") }
+    }
+
     // MARK: Pro (every user)
 
     /// How long a key must be held before the symbol is typed (milliseconds).
@@ -189,7 +206,8 @@ final class KBSettings {
                     "leftKeyShown", "rightKeyShown", "rowKeyShown", "symbolMap", "historyOn",
                     "heightScale", "showHints", "oneHanded", "smartPunctuationOn", "showNumberRow", "soundVolume",
                     "emojiSuggestionsOn", "calculatorOn", "emailMemoryOn", "adaptiveVariation",
-                    "adaptiveFast", "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys", "iosSymbolLayout"] {
+                    "adaptiveFast", "adaptiveQuiet", "adaptiveNight", "nightFrom", "nightTo", "compactKeys", "iosSymbolLayout",
+                    "enabledLanguages", "currentLanguage"] {
             d.removeObject(forKey: key)
         }
     }
