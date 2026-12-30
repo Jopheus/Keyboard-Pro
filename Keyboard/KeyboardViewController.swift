@@ -66,7 +66,7 @@ enum KeyGlass {
 // MARK: - Key view
 
 final class KeyButton: UIControl {
-    enum Kind { case char, shift, delete, page, globe, language, space, ret, paste }
+    enum Kind { case char, shift, delete, page, globe, space, ret, paste }
 
     let kind: Kind
     let base: String            // lowercase letter / symbol
@@ -129,6 +129,19 @@ final class KeyButton: UIControl {
             emailBadge = badge
         }
         emailBadge?.isHidden = false
+    }
+
+    /// True for the ?123 key when more than one language is on: holding it
+    /// changes the language.
+    private(set) var holdsLanguages = false
+
+    /// Shows the language being typed ("EN", "中") in the corner of the ?123 key.
+    /// Always visible, even with the letter hints off: it says what is being typed.
+    func setLanguageHint(_ text: String) {
+        holdsLanguages = true
+        hintLabel.text = text
+        hintLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        hintLabel.isHidden = false
     }
 
     /// Blue key with white text (the return key for Go, Search, Send …).
@@ -223,7 +236,6 @@ final class KeyButton: UIControl {
             case .shift:  return "Shift"
             case .delete: return "Delete"
             case .globe:  return "Next keyboard"
-            case .language: return "Next language"
             case .space:  return "Space"
             case .ret:    return (titleLabel.text?.isEmpty == false) ? titleLabel.text : "Return"
             case .paste:  return "Paste"
@@ -242,6 +254,7 @@ final class KeyButton: UIControl {
     override var accessibilityHint: String? {
         get {
             if kind == .space { return "Hold and slide to move the cursor" }
+            if holdsLanguages { return "Hold to change language. Now \(hintLabel.text ?? "")" }
             return alternate.map { "Hold for \($0) and accents" }
         }
         set { }
@@ -720,6 +733,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private weak var pendingKey: KeyButton?   // key held down but not typed yet
     private var longPressFired = false
+    private var languageHoldFired = false       // ?123 was held, so lifting must not open symbols
     private var longPressTimer: Timer?
     private var deleteTimer: Timer?
     private var shiftHoldTimer: Timer?
@@ -1158,6 +1172,8 @@ final class KeyboardViewController: UIInputViewController {
                              title: page == .letters ? "?123" : "ABC",
                              output: page == .letters ? "symbols" : "letters",
                              function: true)
+        let languages = LanguagePack.enabled(settings)
+        if page == .letters, languages.count > 1 { mode.setLanguageHint(pack.shortName) }
         register(mode)
         width(mode, globe ? 0.13 : 0.15)
         bottom.append(mode)
@@ -1172,15 +1188,6 @@ final class KeyboardViewController: UIInputViewController {
             width(globeKey, 0.1)
             allKeys.append(globeKey)
             bottom.append(globeKey)
-        }
-
-        let languages = LanguagePack.enabled(settings)
-        if languages.count > 1 {
-            let language = KeyButton(kind: .language, title: pack.shortName, output: pack.id,
-                                     function: true)
-            register(language)
-            width(language, small)
-            bottom.append(language)
         }
 
         if leftShown {
@@ -1528,7 +1535,7 @@ final class KeyboardViewController: UIInputViewController {
 
         switch key.kind {
         case .char where key === pendingKey && longPressFired && !picker.isHidden,
-             .language where key === pendingKey && longPressFired && !picker.isHidden:
+             .page where key === pendingKey && longPressFired && !picker.isHidden:
             picker.select(atX: x - picker.frame.minX)
         case .space where emojiQuery == nil:
             if !cursorMode, abs(x - touchStartX) > 14 { enterCursorMode(at: x) }
@@ -1659,14 +1666,16 @@ final class KeyboardViewController: UIInputViewController {
                 RunLoop.main.add(timer, forMode: .common)
                 spaceHoldTimer = timer
             }
-        case .language:
-            // Tap = next language; hold = choose from the list.
+        case .page where key.holdsLanguages:
+            // Tap = symbols; hold = change language (the next one is picked first).
             pendingKey = key
             longPressFired = false
+            languageHoldFired = false
             let names = nextLanguages.map(pickerName)
             let timer = Timer(timeInterval: settings.longPressMs / 1000, repeats: false) { [weak self, weak key] _ in
                 guard let self = self, let key = key, key === self.pendingKey else { return }
                 self.longPressFired = true
+                self.languageHoldFired = true
                 Haptics.play(self.settings.longHaptic)
                 self.showPicker(names, over: key)
             }
@@ -1725,7 +1734,7 @@ final class KeyboardViewController: UIInputViewController {
         default:      feedback.keyUp()
         }
         switch key.kind {
-        case .char, .space, .language:
+        case .char, .space:
             if key === pendingKey { commitPending() }   // otherwise already typed
             if key.kind == .space { exitCursorMode() }
         case .delete:
@@ -1755,6 +1764,17 @@ final class KeyboardViewController: UIInputViewController {
             } else {
                 tapShift()
             }
+        case .page where key.holdsLanguages:
+            let picked = key === pendingKey && longPressFired
+                ? nextLanguages.first { pickerName($0) == picker.selectedText } : nil
+            // Lifting an older touch must not end a hold on another key.
+            if key === pendingKey { commitPending() }
+            if let language = picked {
+                switchLanguage(to: language)
+            } else if !languageHoldFired {
+                switchPage(key.output)
+            }
+            languageHoldFired = false
         case .page:
             switchPage(key.output)
         case .paste:
@@ -1802,6 +1822,7 @@ final class KeyboardViewController: UIInputViewController {
             longPressTimer?.invalidate()
             longPressTimer = nil
             hidePopup()
+            hidePicker()
         }
         if key.kind == .space { exitCursorMode() }
         if key.kind == .delete { stopDeleting() }
@@ -1821,11 +1842,8 @@ final class KeyboardViewController: UIInputViewController {
         longPressTimer = nil
         hidePopup()
 
-        if key.kind == .language {
-            let next = nextLanguages
-            let picked = wasLong ? next.first { pickerName($0) == picker.selectedText } : nil
+        if key.kind == .page {                  // ?123 does its work in touchUp
             hidePicker()
-            if let language = picked ?? next.first { switchLanguage(to: language) }
             return
         }
         if key.kind == .space {
@@ -2486,7 +2504,7 @@ final class KeyboardViewController: UIInputViewController {
         return true
     }
 
-    /// The other languages in the order the language key goes through them,
+    /// The other languages in the order holding ?123 lists them,
     /// ending with the current one.
     private var nextLanguages: [LanguagePack] {
         let all = LanguagePack.enabled(settings)

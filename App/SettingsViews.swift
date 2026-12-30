@@ -74,7 +74,7 @@ struct LanguagesView: View {
 
     var body: some View {
         Form {
-            Section(footer: Text("With more than one language on, a language key appears beside the emoji key. Tap it for the next language, or hold it to choose.")) {
+            Section(footer: Text("With more than one language on, hold ?123 to change language. The corner of the key shows the language you're typing.")) {
                 ForEach(LanguagePack.all, id: \.id) { pack in
                     Toggle(isOn: Binding(
                         get: { LanguagePack.enabled(store.s).contains { $0.id == pack.id } },

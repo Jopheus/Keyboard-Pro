@@ -56,6 +56,7 @@ Android keyboard — long-press any letter to type a symbol — plus "Tac Tile" 
 ## Layout decisions
 - Separate number row on top. Symbols are remapped because numbers have their own row.
 - The comma and full-stop keys are removed. An emoji key is on the bottom row.
+- With 2+ languages on, holding ?123 changes the language and its corner shows the current one. No separate language key.
 - Long-press any letter to type its symbol.
 
 ## App design and styling 

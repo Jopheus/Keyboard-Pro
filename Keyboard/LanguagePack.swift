@@ -19,7 +19,7 @@ struct LanguagePack: Decodable {
     let id: String                          // "zh-Hans"
     let name: String                        // "简体中文", shown on the space bar
     let englishName: String                 // "Chinese, Simplified"
-    let shortName: String                   // "中", shown on the language key
+    let shortName: String                   // "中", shown in the corner of the ?123 key
     let engine: Engine
     let rows: [[String]]                    // the three letter rows
     /// Letters offered after the symbol when a key is held.

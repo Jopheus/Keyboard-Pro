@@ -339,8 +339,8 @@ final class SettingsPanel: UIView {
                 self?.settings.setLanguage(pack.id, enabled: $0)
             }))
         }
-        add(note("With more than one language on, a language key appears beside the emoji key. "
-                 + "Tap it for the next language, or hold it to choose."))
+        add(note("With more than one language on, hold ?123 to change language. "
+                 + "The corner of the key shows the language you're typing."))
     }
 
     // MARK: Appearance
